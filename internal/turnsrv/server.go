@@ -291,7 +291,7 @@ func Start(cfg Config) (*Server, error) {
 		}
 	}()
 	cfg.Log.Info("turn on", "udp", cfg.UDPListen, "tcp", cfg.TCPListen, "tls", cfg.TLSListen,
-		"relay", cfg.RelayIP.String(), "ports", fmt.Sprintf("%d-%d", cfg.PortMin, cfg.PortMax))
+		"relay", cfg.RelayIP.String(), "ports", fmt.Sprintf("%d-%d", cfg.PortMin, cfg.PortMax), "relay_kbps", cfg.RelayKbps)
 	return s, nil
 }
 

@@ -18,7 +18,7 @@ func TestTurnDefaultsAndValidation(t *testing.T) {
 	tc := c.Turn
 	if !c.TurnEnabled() || tc.UDPListen != ":3478" || tc.TCPListen != ":3478" || tc.TLSListen != ":5349" ||
 		tc.RelayPortMin != 49160 || tc.RelayPortMax != 49200 || tc.SecretFile != "/etc/otter/turn.secret" ||
-		tc.MaxAllocationsPerUser != 12 || tc.MaxAllocations != 41 || tc.RelayKbps != 200 || tc.Realm != "otter" {
+		tc.MaxAllocationsPerUser != 12 || tc.MaxAllocations != 41 || tc.RelayKbps != 2000 || tc.Realm != "otter" {
 		t.Fatalf("defaults: %+v", tc)
 	}
 	for name, extra := range map[string]string{
@@ -48,5 +48,15 @@ func TestTurnWithoutTLS(t *testing.T) {
 	_, err = Load(write(t, valid+"[turn]\nenabled = true\nrelay_ip = \"203.0.113.7\"\ntls_listen = \":5349\"\n"))
 	if err == nil || !strings.Contains(err.Error(), "tls_listen") {
 		t.Fatalf("tls_listen without a cert: want error, got %v", err)
+	}
+}
+
+func TestTurnExplicitRelayKbpsWins(t *testing.T) {
+	c, err := Load(write(t, withTLS+"[turn]\nenabled = true\nrelay_ip = \"203.0.113.7\"\nrelay_kbps = 200\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Turn.RelayKbps != 200 {
+		t.Fatalf("explicit relay_kbps lost: %d", c.Turn.RelayKbps)
 	}
 }

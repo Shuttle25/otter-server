@@ -230,6 +230,12 @@ terminal, default No) before `ufw allow 3478/udp 3478/tcp 5349/tcp 49160:49200/u
 otherwise it prints those commands. A TURN failure in `upgrade-all.sh` does not stop the rollout: the summary says
 `TURN NOT ENABLED`; retry with `turn-setup.sh LABEL`.
 
+`deploy/turn-kbps.sh LABEL KBPS` sets `[turn] relay_kbps` on one node (0.12.0+): checks the new file with
+`otter-node check`, restarts, confirms `"relay_kbps":KBPS` in the node's `turn on` log line, and restores
+`node.toml.pre-kbps` otherwise. Video calls (M10) need 2000; `turn-kbps.sh LABEL 200` goes back to the M8 rate.
+Each closed allocation logs `turn allocation closed` with avg/peak kbit/s per direction:
+`journalctl -u otter-node -o cat | grep '"turn allocation closed"'`.
+
 **Cloud firewall.** If the provider has one (Hetzner, …), open UDP 3478, TCP 3478, TCP 5349 and UDP 49160–49200 to
 the node there yourself; the scripts only remind you.
 

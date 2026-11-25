@@ -3,6 +3,7 @@ package meshsim
 import (
 	"crypto/tls"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -129,5 +130,43 @@ func TestTurnOffNode(t *testing.T) {
 	defer ca.close()
 	if st, _ := ca.call("turn.credentials", &pb.Empty{}, nil); st != pb.Status_STATUS_UNAVAILABLE {
 		t.Fatalf("want UNAVAILABLE, got %v", st)
+	}
+}
+
+func TestTurnRelayLogsBitRatesWhenAnAllocationCloses(t *testing.T) {
+	s := newSimWith(t, map[string]nodeOpts{"a": {turn: true}}, "a")
+	a := s.node("a")
+	anna, boris := s.register(a, "anna"), s.register(a, "boris")
+	ca, cb := s.login(a, anna), s.login(a, boris)
+	defer ca.close()
+	defer cb.close()
+	ra, err := turnClient(t, "udp", a.turnAddr, creds(t, ca))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rb, err := turnClient(t, "udp", a.turnAddr, creds(t, cb))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exchange(t, ra, rb)
+	ra.Close() // refresh with lifetime 0: the node deletes the allocation
+	var line string
+	eventually(t, "turn allocation closed line", func() bool {
+		for _, l := range strings.Split(a.turnLog.String(), "\n") {
+			if strings.Contains(l, `"msg":"turn allocation closed"`) {
+				line = l
+				return true
+			}
+		}
+		return false
+	})
+	for _, want := range []string{`"user":"`, `"duration_s":`, `"to_peer_avg_kbps":`, `"to_peer_peak_kbps":`,
+		`"from_peer_avg_kbps":`, `"from_peer_peak_kbps":`, `"rate_limited":false`} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("missing %s in %s", want, line)
+		}
+	}
+	if strings.Contains(line, "anna") || strings.Contains(line, "boris") || strings.Contains(line, "127.0.0.1") {
+		t.Fatalf("names or addresses in the log: %s", line)
 	}
 }

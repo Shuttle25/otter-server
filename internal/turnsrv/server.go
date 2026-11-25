@@ -181,7 +181,7 @@ func Start(cfg Config) (*Server, error) {
 		base: &turn.RelayAddressGeneratorPortRange{RelayAddress: cfg.RelayIP.To4(), Address: "0.0.0.0",
 			MinPort: uint16(cfg.PortMin), MaxPort: uint16(cfg.PortMax)},
 		own: ownIPs(cfg.RelayIP), minPort: cfg.PortMin, maxPort: cfg.PortMax,
-		bytesPerSec: cfg.RelayKbps * 1000 / 8, stats: s.Stats,
+		bytesPerSec: cfg.RelayKbps * 1000 / 8, stats: s.Stats, log: cfg.Log,
 	}
 	perm := func(_ net.Addr, ip net.IP) bool { return peerAllowed(ip, cfg.AllowPrivatePeers) }
 

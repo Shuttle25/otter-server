@@ -2,6 +2,7 @@
 package meshsim
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -61,6 +62,7 @@ type simNode struct {
 	reality    *realityInfo // non-nil: the node also serves a REALITY endpoint (reality_test.go)
 	turnOn     bool         // the node runs the embedded TURN relay (turn_test.go)
 	turnKey    []byte       // its TURN-REST secret, kept across restarts
+	turnLog    syncLog      // the node's TURN log lines (JSON), for the bit-rate line (turn_test.go)
 	tunnel     bool         // the node serves restore tunnel streams over TLS (tunnel_test.go)
 	tunnelCert tls.Certificate
 	tunnelPin  []byte // SPKI pin of tunnelCert
@@ -363,6 +365,15 @@ func (s *sim) stop(n *simNode) {
 	n.srv = nil
 }
 
+// syncLog collects log output written from pion's goroutines.
+type syncLog struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *syncLog) Write(p []byte) (int, error) { l.mu.Lock(); defer l.mu.Unlock(); return l.b.Write(p) }
+func (l *syncLog) String() string              { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+
 // Relay ports shared by every node of a sim. On one host all relays have the same IP (127.0.0.1), and a relay drops
 // writes to its own address unless the port is one of its relay ports, so one shared range stands in for "another
 // node's public IP" (on real nodes the ranges are per host). pion retries a busy port.
@@ -389,7 +400,8 @@ func (s *sim) startTurn(n *simNode, svc *service.Service) (*turnsrv.Server, turn
 		srv, err := turnsrv.Start(turnsrv.Config{UDPListen: addr, TCPListen: addr, TLSListen: tlsAddr,
 			TLS:     &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}},
 			RelayIP: net.IPv4(127, 0, 0, 1), PortMin: simRelayMin, PortMax: simRelayMax, Secret: n.turnKey, Realm: "otter",
-			MaxPerUser: 4, MaxTotal: 16, RelayKbps: 2000, AllowPrivatePeers: true, Refuse: svc.TurnTagRevoked, Log: quiet})
+			MaxPerUser: 4, MaxTotal: 16, RelayKbps: 2000, AllowPrivatePeers: true, Refuse: svc.TurnTagRevoked,
+			Log: slog.New(slog.NewJSONHandler(&n.turnLog, nil))})
 		if err != nil {
 			continue
 		}

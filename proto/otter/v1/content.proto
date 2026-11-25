@@ -111,6 +111,7 @@ message CallMessage {
     CallAnswer answer = 3;
     IceCandidates candidates = 4;
     CallHangup hangup = 5;
+    CallMedia media = 6;          // M10, D125: the sender's camera state
   }
 }
 
@@ -142,4 +143,11 @@ message CallHangup {
     FAILED = 4;
   }
   Reason reason = 1;
+}
+
+// The sender's camera state (M10, D125). Sent whenever it changes, NOT urgent (it must not use the call-wake
+// budget), same 2-minute record expiry as the other call messages. Apps before 0.12.0 ignore it.
+message CallMedia {
+  bool camera_on = 1; // video from this side is (about to be) shown; false also while the sender's screen is off
+  bool paused = 2;    // camera on, sending stopped by the weak-link watchdog: show «Видео приостановлено: слабая связь»
 }

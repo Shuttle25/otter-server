@@ -202,22 +202,24 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if req := f.GetRequest(); req != nil {
-			// slow methods run off the read loop (handle still applies the limits, login and revocation checks);
-			// with all slots busy the loop waits for one
-			var sem chan struct{}
+			// slow methods run off the read loop (handle still applies the limits, login and revocation checks)
 			switch req.Method {
-			case "blob.get":
-				sem = s.blobSem
-			case "tiles.get":
-				sem = s.tileSem
-			}
-			if sem != nil {
+			case "blob.get": // all slots busy: the loop waits for one
 				select {
-				case sem <- struct{}{}:
+				case s.blobSem <- struct{}{}:
 				case <-ctx.Done():
 					return
 				}
-				go func() { defer func() { <-sem }(); s.handle(ctx, req) }()
+				go func() { defer func() { <-s.blobSem }(); s.handle(ctx, req) }()
+				continue
+			case "tiles.get": // all slots busy: RETRY_LATER at once, a map view asks for many pieces together (D141)
+				select {
+				case s.tileSem <- struct{}{}:
+					go func() { defer func() { <-s.tileSem }(); s.handle(ctx, req) }()
+				default:
+					s.send(&pb.Frame{Kind: &pb.Frame_Response{Response: &pb.Response{Id: req.Id,
+						Status: pb.Status_STATUS_RETRY_LATER, Error: errTilesBusy.Error()}}})
+				}
 				continue
 			}
 			s.handle(ctx, req)

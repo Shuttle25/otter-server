@@ -15,6 +15,8 @@ import (
 
 var (
 	errTooMany = fmt.Errorf("%w: too many requests", service.ErrRetryLater)
+	// errTilesBusy: the session's tile slots are all waiting on the upstream or peers (D141)
+	errTilesBusy = fmt.Errorf("%w: map pieces busy", service.ErrRetryLater)
 	// throttled hardest: no login needed, so a stranger can call them (D116). ping and manifest.get are cheap reads.
 	publicLimited = map[string]bool{"register": true, "auth.login": true, "backup.auth": true, "backup.fetch": true,
 		"manifest.publish": true, "news.publish": true, "network.publish": true, "admin.users": true}

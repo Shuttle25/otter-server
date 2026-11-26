@@ -151,3 +151,46 @@ func TestTilesGetDoesNotBlockSession(t *testing.T) {
 		t.Fatalf("ping took %v", d)
 	}
 }
+
+// With the session's 4 tile slots busy, another tiles.get is answered RETRY_LATER at once instead of stalling the
+// read loop (a map view asks for many pieces together).
+func TestTilesGetSlotsFull(t *testing.T) {
+	release := make(chan struct{})
+	var started atomic.Int32
+	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started.Add(1)
+		<-release
+		w.Write([]byte{0x1a, 9})
+	}))
+	defer up.Close()
+	defer close(release)
+	n := startNode(t, withTiles(t, tiles.NewUpstream(up.URL+"/{z}/{x}/{y}", up.Client())))
+	_, cs := members(t, n, "anna")
+	c := cs[0]
+	for i := range uint32(4) { // four different pieces, all waiting on the upstream
+		b, _ := proto.Marshal(&pb.TileRequest{Z: 3, X: i, Y: 1})
+		f, _ := proto.Marshal(&pb.Frame{Kind: &pb.Frame_Request{Request: &pb.Request{Id: 1000 + uint64(i), Method: "tiles.get", Body: b}}})
+		if err := c.c.Write(context.Background(), websocket.MessageBinary, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; started.Load() < 4; i++ {
+		if i > 250 {
+			t.Fatalf("upstream requests started: %d", started.Load())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	start := time.Now()
+	if st, ok := tryCall(c, "tiles.get", &pb.TileRequest{Z: 3, X: 5, Y: 1}); !ok || st != pb.Status_STATUS_RETRY_LATER {
+		t.Fatalf("5th tiles.get: %v answered=%v", st, ok)
+	}
+	if st, ok := tryCall(c, "ping", &pb.Empty{}); !ok || st != pb.Status_STATUS_OK {
+		t.Fatalf("ping: %v answered=%v", st, ok)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("took %v", d)
+	}
+	if started.Load() != 4 {
+		t.Fatalf("5th piece reached the upstream: %d", started.Load())
+	}
+}

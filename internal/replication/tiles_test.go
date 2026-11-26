@@ -341,3 +341,29 @@ func TestPeerTileOnlySilentPeers(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A new session to a peer clears its silent mark: a short outage doesn't keep the peer skipped for tileSilentFor.
+func TestPeerTileSilentMarkClearedOnNewSession(t *testing.T) {
+	m := newMesh(t, 2, false)
+	a := m.nodes[0]
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	a.repl.silentTile.mark(m.nodes[1].id, time.Now().Add(tileSilentFor))
+	if !a.repl.silentTile.is(m.nodes[1].id, time.Now()) {
+		t.Fatal("mark not set")
+	}
+	go drain(ctx, dialAsPeer(t, ctx, m, 0, 1))
+	deadline := time.Now().Add(10 * time.Second)
+	for !a.repl.reg.has(m.nodes[1].id) {
+		if time.Now().After(deadline) {
+			t.Fatal("session never registered")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// the mark is cleared right after the registration: allow the session goroutine a moment
+	for until := time.Now().Add(2 * time.Second); a.repl.silentTile.is(m.nodes[1].id, time.Now()); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(until) {
+			t.Fatal("the new session did not clear the silent mark")
+		}
+	}
+}

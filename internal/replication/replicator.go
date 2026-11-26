@@ -195,6 +195,7 @@ func (r *Replicator) runSession(c *websocket.Conn, peer, dialer []byte, ep *pb.E
 		return
 	}
 	defer r.reg.remove(s)
+	r.silentTile.clear(peer) // a fresh session: the peer may answer pieces again (a short outage must not cost 10 min)
 	r.noteUp(peer)
 	defer r.noteUp(peer) // "last up" = when the session ended
 	r.log.Info("peer session up", "peer", fmt.Sprintf("%x", peer), "dialer", fmt.Sprintf("%x", dialer))

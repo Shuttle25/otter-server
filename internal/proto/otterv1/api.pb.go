@@ -717,6 +717,50 @@ func (x *DirectoryGetRequest) GetUserIds() [][]byte {
 }
 
 // directory.lookup (M9.5, D137): one exact username, "name" or "name#1a2b3c4d"; answer is a RecordBatch.
+type DirectoryLookupRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Username      string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DirectoryLookupRequest) Reset() {
+	*x = DirectoryLookupRequest{}
+	mi := &file_otter_v1_api_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DirectoryLookupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DirectoryLookupRequest) ProtoMessage() {}
+
+func (x *DirectoryLookupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_otter_v1_api_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DirectoryLookupRequest.ProtoReflect.Descriptor instead.
+func (*DirectoryLookupRequest) Descriptor() ([]byte, []int) {
+	return file_otter_v1_api_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *DirectoryLookupRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
 // M11 (D141): one vector map piece. z <= 14, x and y < 2^z. Answer: TileResponse, NOT_FOUND, QUOTA.
 type TileRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -729,7 +773,7 @@ type TileRequest struct {
 
 func (x *TileRequest) Reset() {
 	*x = TileRequest{}
-	mi := &file_otter_v1_api_proto_msgTypes[10]
+	mi := &file_otter_v1_api_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -741,7 +785,7 @@ func (x *TileRequest) String() string {
 func (*TileRequest) ProtoMessage() {}
 
 func (x *TileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_api_proto_msgTypes[10]
+	mi := &file_otter_v1_api_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -754,7 +798,7 @@ func (x *TileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TileRequest.ProtoReflect.Descriptor instead.
 func (*TileRequest) Descriptor() ([]byte, []int) {
-	return file_otter_v1_api_proto_rawDescGZIP(), []int{10}
+	return file_otter_v1_api_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *TileRequest) GetZ() uint32 {
@@ -787,7 +831,7 @@ type TileResponse struct {
 
 func (x *TileResponse) Reset() {
 	*x = TileResponse{}
-	mi := &file_otter_v1_api_proto_msgTypes[11]
+	mi := &file_otter_v1_api_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -799,7 +843,7 @@ func (x *TileResponse) String() string {
 func (*TileResponse) ProtoMessage() {}
 
 func (x *TileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_api_proto_msgTypes[11]
+	mi := &file_otter_v1_api_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -812,7 +856,7 @@ func (x *TileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TileResponse.ProtoReflect.Descriptor instead.
 func (*TileResponse) Descriptor() ([]byte, []int) {
-	return file_otter_v1_api_proto_rawDescGZIP(), []int{11}
+	return file_otter_v1_api_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *TileResponse) GetData() []byte {
@@ -820,50 +864,6 @@ func (x *TileResponse) GetData() []byte {
 		return x.Data
 	}
 	return nil
-}
-
-type DirectoryLookupRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Username      string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *DirectoryLookupRequest) Reset() {
-	*x = DirectoryLookupRequest{}
-	mi := &file_otter_v1_api_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *DirectoryLookupRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*DirectoryLookupRequest) ProtoMessage() {}
-
-func (x *DirectoryLookupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_api_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use DirectoryLookupRequest.ProtoReflect.Descriptor instead.
-func (*DirectoryLookupRequest) Descriptor() ([]byte, []int) {
-	return file_otter_v1_api_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *DirectoryLookupRequest) GetUsername() string {
-	if x != nil {
-		return x.Username
-	}
-	return ""
 }
 
 type PreKeyFetchRequest struct {
@@ -1911,15 +1911,15 @@ const file_otter_v1_api_proto_rawDesc = "" +
 	"\vRecordBatch\x12*\n" +
 	"\arecords\x18\x01 \x03(\v2\x10.otter.v1.RecordR\arecords\"0\n" +
 	"\x13DirectoryGetRequest\x12\x19\n" +
-	"\buser_ids\x18\x01 \x03(\fR\auserIds\"7\n" +
+	"\buser_ids\x18\x01 \x03(\fR\auserIds\"4\n" +
+	"\x16DirectoryLookupRequest\x12\x1a\n" +
+	"\busername\x18\x01 \x01(\tR\busername\"7\n" +
 	"\vTileRequest\x12\f\n" +
 	"\x01z\x18\x01 \x01(\rR\x01z\x12\f\n" +
 	"\x01x\x18\x02 \x01(\rR\x01x\x12\f\n" +
 	"\x01y\x18\x03 \x01(\rR\x01y\"\"\n" +
 	"\fTileResponse\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data\"4\n" +
-	"\x16DirectoryLookupRequest\x12\x1a\n" +
-	"\busername\x18\x01 \x01(\tR\busername\"J\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\"J\n" +
 	"\x12PreKeyFetchRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\fR\x06userId\x12\x1b\n" +
 	"\tdevice_id\x18\x02 \x01(\rR\bdeviceId\"@\n" +
@@ -2027,9 +2027,9 @@ var file_otter_v1_api_proto_goTypes = []any{
 	(*RecordRequest)(nil),          // 8: otter.v1.RecordRequest
 	(*RecordBatch)(nil),            // 9: otter.v1.RecordBatch
 	(*DirectoryGetRequest)(nil),    // 10: otter.v1.DirectoryGetRequest
-	(*TileRequest)(nil),            // 11: otter.v1.TileRequest
-	(*TileResponse)(nil),           // 12: otter.v1.TileResponse
-	(*DirectoryLookupRequest)(nil), // 13: otter.v1.DirectoryLookupRequest
+	(*DirectoryLookupRequest)(nil), // 11: otter.v1.DirectoryLookupRequest
+	(*TileRequest)(nil),            // 12: otter.v1.TileRequest
+	(*TileResponse)(nil),           // 13: otter.v1.TileResponse
 	(*PreKeyFetchRequest)(nil),     // 14: otter.v1.PreKeyFetchRequest
 	(*ManifestResponse)(nil),       // 15: otter.v1.ManifestResponse
 	(*PrekeysLow)(nil),             // 16: otter.v1.PrekeysLow

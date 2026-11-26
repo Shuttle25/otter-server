@@ -60,7 +60,8 @@ type session struct {
 	pmu      sync.Mutex
 	pending  map[uint64]chan *pb.PeerBlobChunk
 	serveSem chan struct{}
-	hpending map[uint64]chan bool // PeerHoldsQuery answers (D113)
+	hpending map[uint64]chan bool         // PeerHoldsQuery answers (D113)
+	tpending map[uint64]chan *pb.PeerTile // PeerTile answers (M11, D141)
 
 	// restore tunnel streams (D114)
 	tmu        sync.Mutex
@@ -72,7 +73,7 @@ func newSession(r *Replicator, c *websocket.Conn, peer, dialer []byte) *session 
 	ctx, cancel := context.WithCancel(r.baseCtx())
 	return &session{r: r, c: c, peer: peer, dialer: dialer, ctx: ctx, cancel: cancel,
 		out: make(chan *pb.PeerFrame, 16), acks: make(chan struct{}, window), in: make(chan *pb.PeerBatch, window), start: time.Now(),
-		pending: map[uint64]chan *pb.PeerBlobChunk{}, serveSem: make(chan struct{}, 4), hpending: map[uint64]chan bool{}, tunnels: map[uint64]*tunnel{}}
+		pending: map[uint64]chan *pb.PeerBlobChunk{}, serveSem: make(chan struct{}, 4), hpending: map[uint64]chan bool{}, tpending: map[uint64]chan *pb.PeerTile{}, tunnels: map[uint64]*tunnel{}}
 }
 
 func (s *session) close() { s.cancel(); s.c.CloseNow() }
@@ -185,6 +186,16 @@ func (s *session) run() error {
 			s.pmu.Unlock()
 			if ch != nil {
 				ch <- k.Holds.Held // buffered 1
+			}
+		case *pb.PeerFrame_TileGet:
+			s.serveTile(k.TileGet)
+		case *pb.PeerFrame_Tile:
+			s.pmu.Lock()
+			ch := s.tpending[k.Tile.Req]
+			delete(s.tpending, k.Tile.Req)
+			s.pmu.Unlock()
+			if ch != nil { // an unknown or stale req is ignored
+				ch <- k.Tile // buffered 1
 			}
 		case *pb.PeerFrame_TunnelOpen, *pb.PeerFrame_TunnelData, *pb.PeerFrame_TunnelAck, *pb.PeerFrame_TunnelClose:
 			s.onTunnelFrame(f)

@@ -13,6 +13,7 @@ message Content {
     SenderKeyDistribution sender_key = 4;
     SessionReset session_reset = 5;
     CallMessage call = 6;
+    LocationUpdate location_update = 7; // M11 (D140)
   }
   int64 sent_ms = 10;
 }
@@ -22,6 +23,28 @@ message DataMessage {
   string text = 2;
   GroupContext group = 3; // set for group messages (sent as SENDER_KEY envelopes)
   repeated Attachment attachments = 4; // V1 sends at most one photo (D47); text is its caption
+  Location location = 5; // M11 (D140): a pin, or the start of a live share; text carries a fallback
+}
+
+// M11 (D140). Degrees x 1e7. live_period_s: 0 = one-time pin; 900, 1800, 3600, 28800; 4294967295 = until stopped.
+message Location {
+  sint32 lat_e7 = 1;
+  sint32 lon_e7 = 2;
+  uint32 accuracy_m = 3;
+  uint32 live_period_s = 4;
+}
+
+// M11 (D140): a position update of a live share. Never urgent, no receipts, never shown as a message.
+message LocationUpdate {
+  bytes message_id = 1;   // the DataMessage that started the share
+  GroupContext group = 2; // set in groups (SENDER_KEY envelope)
+  sint32 lat_e7 = 3;
+  sint32 lon_e7 = 4;
+  uint32 accuracy_m = 5;
+  uint32 heading_deg = 6;
+  uint32 speed_cms = 7;
+  int64 fix_ms = 8;       // time of the fix, sender clock
+  bool stopped = 9;
 }
 
 // An encrypted blob the receiver downloads (D46). Client-only: nodes never see it in plaintext.

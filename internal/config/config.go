@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -102,6 +103,7 @@ type Config struct {
 	Reality      Reality     `toml:"reality"`
 	Turn         Turn        `toml:"turn"`
 	Metrics      Metrics     `toml:"metrics"`
+	Tiles        Tiles       `toml:"tiles"`
 
 	// parsed by Load
 	UserQuotaBytes   int64 `toml:"-"`
@@ -184,6 +186,9 @@ func (c *Config) validate() error {
 	if err := c.validateTurn(); err != nil {
 		return err
 	}
+	if err := c.validateTiles(); err != nil {
+		return err
+	}
 	if err := c.validateMetrics(); err != nil {
 		return err
 	}
@@ -210,6 +215,40 @@ func (c *Config) validateMetrics() error {
 	ip := net.ParseIP(host)
 	if err != nil || ip == nil || !ip.IsLoopback() || port == "" {
 		return fmt.Errorf("config: metrics.listen must be a loopback address (127.0.0.1:PORT or [::1]:PORT) or \"off\", got %q", l)
+	}
+	return nil
+}
+
+// Tiles is the [tiles] section (M11, D141): map pieces for phones.
+type Tiles struct {
+	Upstream string `toml:"upstream"` // TileJSON URL or https template with {z}/{x}/{y}; empty = ask peers only
+	CacheMB  int    `toml:"cache_mb"` // disk cache cap, default 2048
+}
+
+// allowPlain is a test hook: it also accepts a plain http://127.0.0.1 upstream (an httptest server).
+var allowPlain = false
+
+// validateTiles fills [tiles] defaults and checks it.
+func (c *Config) validateTiles() error {
+	t := &c.Tiles
+	if t.CacheMB == 0 {
+		t.CacheMB = 2048
+	}
+	if t.CacheMB < 64 || t.CacheMB > 1<<20 {
+		return fmt.Errorf("config: tiles.cache_mb must be 64..1048576, got %d", t.CacheMB)
+	}
+	u := t.Upstream
+	if u == "" {
+		return nil
+	}
+	ok := strings.HasPrefix(u, "https://") && len(u) > len("https://")
+	if allowPlain {
+		if pu, err := url.Parse(u); err == nil && pu.Scheme == "http" && pu.Hostname() == "127.0.0.1" {
+			ok = true
+		}
+	}
+	if !ok {
+		return fmt.Errorf("config: tiles.upstream must start with https://")
 	}
 	return nil
 }

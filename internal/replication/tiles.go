@@ -3,7 +3,9 @@ package replication
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	pb "ottermsg/server/internal/proto/otterv1"
@@ -16,10 +18,42 @@ type TileSource interface {
 	Local(ctx context.Context, z, x, y uint32) ([]byte, error)
 }
 
-const (
-	peerTileTimeout = 10 * time.Second // per peer, asking side; an older build ignores the frame and times out
-	tileServeTime   = 12 * time.Second // serving side: cache, then our own upstream
+// Variables only so tests can shorten them.
+var (
+	tileFetchTimeout = 12 * time.Second // whole FetchTile, all peers: the phone gives up at 15 s
+	peerTileTimeout  = 10 * time.Second // per peer, asking side; an older build ignores the frame and times out
+	tileServeTime    = 8 * time.Second  // serving side: cache, then our own upstream; below the asker's peerTileTimeout
+	tileSilentFor    = 10 * time.Minute // a peer that timed out on a piece is not asked again for this long
 )
+
+// silentPeers remembers peers that let a piece request time out (an older build never answers PeerTileGet), so
+// steady state doesn't wait on them for every piece.
+type silentPeers struct {
+	mu sync.Mutex
+	m  map[string]time.Time // peer → until
+}
+
+func (p *silentPeers) is(peer []byte, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	until, ok := p.m[string(peer)]
+	if ok && !now.Before(until) {
+		delete(p.m, string(peer))
+		return false
+	}
+	return ok
+}
+
+func (p *silentPeers) mark(peer []byte, until time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.m == nil {
+		p.m = map[string]time.Time{}
+	}
+	p.m[string(peer)] = until
+}
+
+func (p *silentPeers) clear(peer []byte) { p.mu.Lock(); delete(p.m, string(peer)); p.mu.Unlock() }
 
 func tileFrame(req uint64, data []byte) *pb.PeerFrame {
 	return &pb.PeerFrame{Kind: &pb.PeerFrame_Tile{Tile: &pb.PeerTile{Req: req, Data: data, Missing: data == nil}}}
@@ -81,12 +115,20 @@ func (s *session) serveTile(g *pb.PeerTileGet) {
 }
 
 // FetchTile asks live peer sessions one by one (the peer that last answered a piece first) and returns the first
-// piece that passes tiles.Check; the peer is untrusted. No peer has it → tiles.ErrMissing.
+// piece that passes tiles.Check; the peer is untrusted. The whole call takes at most tileFetchTimeout; peers that
+// recently let a request time out are skipped. No peer has it in time → tiles.ErrMissing; ctx cancelled → ctx.Err().
 func (r *Replicator) FetchTile(ctx context.Context, z, x, y uint32) ([]byte, error) {
 	if !tiles.Valid(z, x, y) {
 		return nil, tiles.ErrMissing
 	}
-	sessions := r.reg.all()
+	all := r.reg.all()
+	sessions := all[:0:0]
+	now := time.Now()
+	for _, s := range all {
+		if !r.silentTile.is(s.peer, now) {
+			sessions = append(sessions, s)
+		}
+	}
 	if last := r.lastTile.get(nil); last != nil {
 		for i, s := range sessions {
 			if string(s.peer) == string(last) {
@@ -95,14 +137,31 @@ func (r *Replicator) FetchTile(ctx context.Context, z, x, y uint32) ([]byte, err
 			}
 		}
 	}
+	fctx, fcancel := context.WithTimeout(ctx, tileFetchTimeout)
+	defer fcancel()
+	asked := 0
 	for _, s := range sessions {
-		pctx, cancel := context.WithTimeout(ctx, peerTileTimeout)
+		if fctx.Err() != nil {
+			break
+		}
+		asked++
+		pctx, cancel := context.WithTimeout(fctx, peerTileTimeout)
 		data, err := s.tile(pctx, z, x, y)
 		cancel()
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if err != nil || data == nil {
+		if err != nil {
+			// only a full per-peer timeout marks the peer; running out of the overall budget is not its fault
+			if errors.Is(err, context.DeadlineExceeded) && fctx.Err() == nil {
+				r.silentTile.mark(s.peer, time.Now().Add(tileSilentFor))
+				r.log.Info("peer didn't answer a map piece in time, skipping it for a while",
+					"peer", hex.EncodeToString(s.peer), "for", tileSilentFor)
+			}
+			continue
+		}
+		r.silentTile.clear(s.peer)
+		if data == nil {
 			continue
 		}
 		if err := tiles.Check(data); err != nil {
@@ -112,5 +171,8 @@ func (r *Replicator) FetchTile(ctx context.Context, z, x, y uint32) ([]byte, err
 		r.lastTile.set(nil, s.peer)
 		return data, nil
 	}
-	return nil, fmt.Errorf("%w (asked %d peers)", tiles.ErrMissing, len(sessions))
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return nil, fmt.Errorf("%w (asked %d of %d peers)", tiles.ErrMissing, asked, len(all))
 }

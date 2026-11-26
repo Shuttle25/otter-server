@@ -34,8 +34,9 @@ type Replicator struct {
 	tlim   tunnelLimits                   // phones relayed by this node (D114)
 
 	// Tiles answers peers' map piece requests (M11, D141); nil: every request is "missing". Set before Run.
-	Tiles    TileSource
-	lastTile lastPeers // key nil → the peer that last sent a good piece
+	Tiles      TileSource
+	lastTile   lastPeers   // key nil → the peer that last sent a good piece
+	silentTile silentPeers // peers that recently let a piece request time out
 
 	mu      sync.Mutex
 	backoff map[string]time.Duration

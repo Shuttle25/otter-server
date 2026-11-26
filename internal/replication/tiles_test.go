@@ -252,3 +252,92 @@ func TestPeerTileNextPeerAfterHostile(t *testing.T) {
 		}
 	}
 }
+
+// shortTileTimes shrinks the piece timeouts for one test (tests in this package don't run in parallel).
+func shortTileTimes(t *testing.T, fetch, peer time.Duration) {
+	t.Helper()
+	f, p := tileFetchTimeout, peerTileTimeout
+	tileFetchTimeout, peerTileTimeout = fetch, peer
+	t.Cleanup(func() { tileFetchTimeout, peerTileTimeout = f, p })
+}
+
+// drain reads frames from a fake peer and never answers (an older build ignores PeerTileGet).
+func drain(ctx context.Context, c *websocket.Conn) {
+	for {
+		if _, _, err := readFrame(ctx, c); err != nil {
+			return
+		}
+	}
+}
+
+// With one silent and one good peer, the first call stays within the overall deadline and the second call skips the
+// silent peer, even though it is the last-answer favourite.
+func TestPeerTileSkipsSilentPeer(t *testing.T) {
+	shortTileTimes(t, 3*time.Second, 2*time.Second)
+	m := newMesh(t, 3, false)
+	a := m.nodes[0]
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	silent := dialAsPeer(t, ctx, m, 0, 1)
+	good := dialAsPeer(t, ctx, m, 0, 2)
+	go drain(ctx, silent)
+	go func() {
+		for {
+			f, _, err := readFrame(ctx, good)
+			if err != nil {
+				return
+			}
+			if g := f.GetTileGet(); g != nil {
+				writeFrame(ctx, good, tileFrame(g.Req, []byte{0x1a, 5}))
+			}
+		}
+	}()
+	for i := 0; i < 2; i++ {
+		a.repl.lastTile.set(nil, m.nodes[1].id) // the silent peer would be asked first
+		start := time.Now()
+		d, err := a.repl.FetchTile(ctx, 4, 2, 3)
+		el := time.Since(start)
+		if err != nil || !bytes.Equal(d, []byte{0x1a, 5}) {
+			t.Fatalf("call %d: %v %v", i, d, err)
+		}
+		if el > tileFetchTimeout+500*time.Millisecond {
+			t.Fatalf("call %d took %s", i, el)
+		}
+		if i == 1 && el > 500*time.Millisecond {
+			t.Fatalf("second call waited on the silent peer: %s", el)
+		}
+	}
+	// the silent mark expires
+	a.repl.silentTile.mark(m.nodes[1].id, time.Now().Add(-time.Second))
+	if a.repl.silentTile.is(m.nodes[1].id, time.Now()) {
+		t.Fatal("expired mark still skips the peer")
+	}
+}
+
+// With only silent peers, FetchTile returns ErrMissing within the overall deadline; the next call is immediate.
+func TestPeerTileOnlySilentPeers(t *testing.T) {
+	shortTileTimes(t, 3*time.Second, 2*time.Second)
+	m := newMesh(t, 3, false)
+	a := m.nodes[0]
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	go drain(ctx, dialAsPeer(t, ctx, m, 0, 1))
+	go drain(ctx, dialAsPeer(t, ctx, m, 0, 2))
+	start := time.Now()
+	if _, err := a.repl.FetchTile(ctx, 4, 2, 3); !errors.Is(err, tiles.ErrMissing) {
+		t.Fatal(err)
+	}
+	if el := time.Since(start); el > tileFetchTimeout+500*time.Millisecond {
+		t.Fatalf("missing took %s", el)
+	}
+	// the peer that used its full per-peer time is skipped now; the other got only the rest of the budget
+	if !a.repl.silentTile.is(m.nodes[1].id, time.Now()) && !a.repl.silentTile.is(m.nodes[2].id, time.Now()) {
+		t.Fatal("no peer remembered as silent")
+	}
+	// a cancelled caller gets its own error, not ErrMissing
+	cctx, ccancel := context.WithCancel(ctx)
+	ccancel()
+	if _, err := a.repl.FetchTile(cctx, 4, 2, 3); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}

@@ -39,6 +39,7 @@ import (
 	"ottermsg/server/internal/replication"
 	"ottermsg/server/internal/service"
 	"ottermsg/server/internal/store"
+	"ottermsg/server/internal/tiles"
 	"ottermsg/server/internal/transport/wss"
 	"ottermsg/server/internal/turnsrv"
 )
@@ -350,6 +351,20 @@ func serve(ctx context.Context, a *app) error {
 	rank, nl := replication.NewRanker(time.Now), netlog.StoreLogger{S: a.st}
 	dialer := &replication.MultiDialer{EP: replication.NetDialer{AllowPlain: a.cfg.Mesh.AllowPlain, Reality: rc}, Rank: rank, Log: nl}
 	repl := replication.New(a.svc, dialer, a.log, replication.WithNetlog(nl, rank))
+	// map pieces (M11, D141): cache, then the own upstream; a node without one asks its peers. Before Run: peer
+	// sessions read repl.Tiles, phone sessions svc.Tiles, without a lock.
+	tileCache, err := tiles.OpenCache(filepath.Join(a.cfg.DataDir, "tiles"), int64(a.cfg.Tiles.CacheMB)<<20)
+	if err != nil {
+		return fmt.Errorf("tiles cache: %w", err)
+	}
+	mapTiles := &service.Tiles{Cache: tileCache}
+	if a.cfg.Tiles.Upstream != "" {
+		mapTiles.Upstream = tiles.NewUpstream(a.cfg.Tiles.Upstream, tiles.NewHTTPClient())
+	} else {
+		mapTiles.Peers = repl
+	}
+	a.svc.Tiles, repl.Tiles = mapTiles, mapTiles
+	a.log.Info("tiles on", "upstream", mapTiles.Upstream != nil, "cache_mb", a.cfg.Tiles.CacheMB)
 	go repl.Run(ctx)     // before serving, so accepted peer sessions use the run context
 	a.svc.Fetcher = repl // readers asking for a chunk this node lacks are served from a peer (D45)
 	go repl.RunPuller(ctx, a.cfg.BlobBytesPerSec)

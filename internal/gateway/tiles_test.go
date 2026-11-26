@@ -1,0 +1,124 @@
+package gateway
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+	pb "ottermsg/server/internal/proto/otterv1"
+	"ottermsg/server/internal/service"
+	"ottermsg/server/internal/tiles"
+)
+
+func withTiles(t *testing.T, up *tiles.Upstream) func(*Gateway) {
+	return func(g *Gateway) {
+		c, err := tiles.OpenCache(t.TempDir(), 64<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.svc.Tiles = &service.Tiles{Cache: c, Upstream: up}
+	}
+}
+
+func TestTilesGet(t *testing.T) {
+	var hits atomic.Int32
+	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1); w.Write([]byte{0x1a, 9}) }))
+	defer up.Close()
+	var logs syncBuf
+	n := startNode(t, withTiles(t, tiles.NewUpstream(up.URL+"/{z}/{x}/{y}", up.Client())), withLogs(&logs))
+	_, cs := members(t, n, "anna", "boris")
+	ca := cs[0]
+	var resp pb.TileResponse
+	if st, msg := ca.call("tiles.get", &pb.TileRequest{Z: 3, X: 1, Y: 1}, &resp); st != pb.Status_STATUS_OK || len(resp.Data) != 2 {
+		t.Fatal(st, msg)
+	}
+	resp.Reset()
+	if st, msg := cs[1].call("tiles.get", &pb.TileRequest{Z: 3, X: 1, Y: 1}, &resp); st != pb.Status_STATUS_OK || len(resp.Data) != 2 {
+		t.Fatal(st, msg)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("cache missed: %d upstream hits", hits.Load())
+	}
+	if st, _ := ca.call("tiles.get", &pb.TileRequest{Z: 15}, &resp); st != pb.Status_STATUS_INVALID {
+		t.Fatal(st)
+	}
+	if st, _ := ca.call("tiles.get", &pb.TileRequest{Z: 2, X: 4}, &resp); st != pb.Status_STATUS_INVALID {
+		t.Fatal(st)
+	}
+	anon := dial(t, n)
+	if st, _ := anon.call("tiles.get", &pb.TileRequest{Z: 1}, &resp); st != pb.Status_STATUS_UNAUTHORIZED {
+		t.Fatal(st)
+	}
+	if strings.Contains(logs.String(), "tiles.get") {
+		t.Fatalf("tile requests logged:\n%s", logs.String())
+	}
+}
+
+// A revoked member's tiles.get is refused, even when it raced the session close (C2).
+func TestTilesGetRevoked(t *testing.T) {
+	n := startNode(t, withTiles(t, nil))
+	as, cs := members(t, n, "anna", "boris")
+	rec := revocation(t, n, as[0].id)
+	var body pb.RecordBody
+	if err := proto.Unmarshal(rec.Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := n.svc.Store.ApplyFrom(context.Background(), rec, &body, n.svc.NodeID); err != nil { // no notification
+		t.Fatal(err)
+	}
+	if st, ok := tryCall(cs[0], "tiles.get", &pb.TileRequest{Z: 1}); !ok || st != pb.Status_STATUS_REVOKED {
+		t.Fatalf("revoked: %v answered=%v", st, ok)
+	}
+	waitClosed(t, cs[0])
+}
+
+func TestTilesQuota(t *testing.T) {
+	n := startNode(t, withTiles(t, nil))
+	now := time.Now()
+	n.svc.Now = func() time.Time { return now }
+	if err := n.svc.Tiles.Cache.Put(2, 1, 1, []byte{0x1a, 1}); err != nil {
+		t.Fatal(err)
+	}
+	_, cs := members(t, n, "anna")
+	var resp pb.TileResponse
+	for i := range service.TilesPerMinute {
+		if st, msg := cs[0].call("tiles.get", &pb.TileRequest{Z: 2, X: 1, Y: 1}, &resp); st != pb.Status_STATUS_OK {
+			t.Fatal(i, st, msg)
+		}
+	}
+	if st, _ := cs[0].call("tiles.get", &pb.TileRequest{Z: 2, X: 1, Y: 1}, &resp); st != pb.Status_STATUS_QUOTA {
+		t.Fatal(st)
+	}
+	now = now.Add(time.Minute)
+	if st, msg := cs[0].call("tiles.get", &pb.TileRequest{Z: 2, X: 1, Y: 1}, &resp); st != pb.Status_STATUS_OK {
+		t.Fatal(st, msg)
+	}
+}
+
+func TestTilesNoUpstreamNeverDialsIt(t *testing.T) {
+	var hits atomic.Int32
+	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }))
+	defer up.Close()
+	n := startNode(t, withTiles(t, nil))
+	_, cs := members(t, n, "anna", "boris")
+	var resp pb.TileResponse
+	if st, _ := cs[0].call("tiles.get", &pb.TileRequest{Z: 2, X: 1, Y: 1}, &resp); st != pb.Status_STATUS_NOT_FOUND {
+		t.Fatal(st)
+	}
+	if hits.Load() != 0 {
+		t.Fatal("node without upstream contacted it")
+	}
+}
+
+func TestTilesOff(t *testing.T) {
+	n := startNode(t)
+	_, cs := members(t, n, "anna")
+	if st, _ := cs[0].call("tiles.get", &pb.TileRequest{Z: 1}, &pb.TileResponse{}); st != pb.Status_STATUS_UNAVAILABLE {
+		t.Fatal(st)
+	}
+}

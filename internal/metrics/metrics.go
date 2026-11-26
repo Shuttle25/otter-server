@@ -51,6 +51,12 @@ type Snapshot struct {
 	TurnAllocs       int64            `json:"turn_allocations"`
 	TurnRelayed      int64            `json:"turn_relayed_bytes"`
 	Rejected         map[string]int64 `json:"rejected"`
+	// map pieces for phones (M11, D141): answered, of them from the cache / the upstream / peers; cache size
+	TilesServed     int64 `json:"tiles_served"`
+	TilesCacheHits  int64 `json:"tiles_cache_hits"`
+	TilesUpstream   int64 `json:"tiles_upstream"`
+	TilesPeer       int64 `json:"tiles_peer"`
+	TilesCacheBytes int64 `json:"tiles_cache_bytes"`
 }
 
 // WriteFile replaces path atomically (0600: it names peers and counts users).
@@ -159,9 +165,9 @@ func (s Snapshot) Line() string {
 	if level == "" {
 		level = "unknown"
 	}
-	return fmt.Sprintf("peers=%d/%d lag=%s backlog=%d disk=%s free=%s sessions=%d push=%d/%d turn=%d rejected=%d",
+	return fmt.Sprintf("peers=%d/%d lag=%s backlog=%d disk=%s free=%s sessions=%d push=%d/%d turn=%d rejected=%d tiles=%d/%d",
 		up, len(s.Peers), durS(lag), backlog, level, Size(s.DiskFree), s.Sessions, s.PushSent, s.PushFailed,
-		s.TurnAllocs, rej)
+		s.TurnAllocs, rej, s.TilesServed, s.TilesCacheHits)
 }
 
 type promWriter struct {
@@ -228,6 +234,11 @@ func (s Snapshot) Prometheus(w io.Writer) {
 	p.m("otter_turn_enabled", "gauge", "The TURN relay runs.", b2i(s.TurnOn))
 	p.m("otter_turn_allocations", "gauge", "Live TURN allocations.", s.TurnAllocs)
 	p.m("otter_turn_relayed_bytes_total", "counter", "Bytes relayed by TURN.", s.TurnRelayed)
+	p.m("otter_tiles_served_total", "counter", "Map pieces sent to phones.", s.TilesServed)
+	p.m("otter_tiles_cache_hits_total", "counter", "Map pieces sent to phones from the disk cache.", s.TilesCacheHits)
+	p.m("otter_tiles_upstream_total", "counter", "Map pieces fetched from the upstream for phones.", s.TilesUpstream)
+	p.m("otter_tiles_peer_total", "counter", "Map pieces fetched from peers for phones.", s.TilesPeer)
+	p.m("otter_tiles_cache_bytes", "gauge", "Bytes of map pieces in the disk cache.", s.TilesCacheBytes)
 	kinds := make([]string, 0, len(s.Rejected))
 	for k := range s.Rejected {
 		kinds = append(kinds, k)

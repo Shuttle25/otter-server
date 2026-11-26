@@ -66,6 +66,11 @@ func (l *live) collect(ctx context.Context, now time.Time) metrics.Snapshot {
 	if l.pusher != nil {
 		s.PushSent, s.PushFailed, s.PushUnregistered = l.pusher.Sent.Load(), l.pusher.Failed.Load(), l.pusher.Unregistered.Load()
 	}
+	if t := l.a.svc.Tiles; t != nil {
+		s.TilesServed, s.TilesCacheHits = t.Served.Load(), t.Hits.Load()
+		s.TilesUpstream, s.TilesPeer = t.FromUpstream.Load(), t.FromPeers.Load()
+		s.TilesCacheBytes = t.Cache.Bytes()
+	}
 	if l.turn != nil {
 		ts := l.turn.Stats.Snapshot(now)
 		s.TurnOn, s.TurnAllocs, s.TurnRelayed = true, ts.Allocations, ts.Relayed

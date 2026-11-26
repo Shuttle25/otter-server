@@ -678,17 +678,22 @@ func TestStatusAndMetrics(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	for _, want := range []string{"otter_up 1", `otter_build_info{version="dev"} 1`, "otter_disk_free_bytes ", "otter_oplog_seq 1"} {
+	for _, want := range []string{"otter_up 1", `otter_build_info{version="dev"} 1`, "otter_disk_free_bytes ", "otter_oplog_seq 1",
+		"otter_tiles_served_total 0", "otter_tiles_cache_bytes 0"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("metrics lack %q:\n%s\nlogs: %s", want, body, logs.String())
 		}
+	}
+	if !strings.Contains(logs.String(), `"msg":"tiles on","upstream":false,"cache_mb":2048`) {
+		t.Fatalf("no tiles line:\n%s", logs.String())
 	}
 
 	out.Reset()
 	if err := run(context.Background(), []string{"status", "--config", cfg, "--line"}, &out); err != nil {
 		t.Fatalf("status: %v %s", err, out.String())
 	}
-	if !strings.HasPrefix(out.String(), "peers=0/0 lag=0s backlog=0 disk=ok ") || strings.Contains(out.String(), "! ") {
+	if !strings.HasPrefix(out.String(), "peers=0/0 lag=0s backlog=0 disk=ok ") || !strings.Contains(out.String(), " tiles=0/0") ||
+		strings.Contains(out.String(), "! ") {
 		t.Fatalf("line: %q", out.String())
 	}
 	out.Reset()

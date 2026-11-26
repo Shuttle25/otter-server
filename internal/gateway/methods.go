@@ -334,6 +334,16 @@ func (s *session) dispatch(ctx context.Context, req *pb.Request) (proto.Message,
 			return nil, err
 		}
 		return &pb.PushStatus{HasPush: ok}, nil
+	case "tiles.get": // M11 (D141); limited per account in the service, not in userWrites
+		var r pb.TileRequest
+		if err := decode(req.Body, &r); err != nil {
+			return nil, err
+		}
+		b, err := svc.TilesGet(ctx, s.userID(), r.Z, r.X, r.Y)
+		if err != nil {
+			return nil, err
+		}
+		return &pb.TileResponse{Data: b}, nil
 	case "prekeys.upload", "msg.send", "msg.ack", "invite.create", "blob.ack", "push.register", "install.publish":
 		var r pb.RecordRequest
 		if err := decode(req.Body, &r); err != nil {

@@ -85,12 +85,13 @@ func (t *Tiles) Local(ctx context.Context, z, x, y uint32) ([]byte, error) {
 	if t.Upstream == nil {
 		return nil, tiles.ErrMissing
 	}
+	// plain sentinels only: Fetch and Put errors can carry the piece's z/x/y path
 	b, err := t.Upstream.Fetch(ctx, z, x, y)
-	if err != nil {
-		return nil, err
+	if errors.Is(err, tiles.ErrBusy) {
+		return nil, tiles.ErrBusy
 	}
-	if err := t.Cache.Put(z, x, y, b); err != nil {
-		return nil, err
+	if err != nil || t.Cache.Put(z, x, y, b) != nil {
+		return nil, tiles.ErrMissing
 	}
 	return b, nil
 }

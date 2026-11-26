@@ -25,6 +25,8 @@ type session struct {
 	cancel context.CancelFunc
 	// blob.get may wait on a peer (proxy): run up to 4 off the read loop
 	blobSem chan struct{}
+	// tiles.get may wait on the upstream or peers (seconds): up to 4 off the read loop, apart from blob.get (D141)
+	tileSem chan struct{}
 
 	mu     sync.Mutex
 	user   []byte

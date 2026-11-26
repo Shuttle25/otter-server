@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"google.golang.org/protobuf/proto"
 	pb "ottermsg/server/internal/proto/otterv1"
 	"ottermsg/server/internal/service"
@@ -120,5 +121,33 @@ func TestTilesOff(t *testing.T) {
 	_, cs := members(t, n, "anna")
 	if st, _ := cs[0].call("tiles.get", &pb.TileRequest{Z: 1}, &pb.TileResponse{}); st != pb.Status_STATUS_UNAVAILABLE {
 		t.Fatal(st)
+	}
+}
+
+// tiles.get may wait on the upstream or peers: it runs off the read loop, so the session stays responsive (pings,
+// messages, call signalling) while map pieces load.
+func TestTilesGetDoesNotBlockSession(t *testing.T) {
+	release := make(chan struct{})
+	up := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		w.Write([]byte{0x1a, 9})
+	}))
+	defer up.Close()
+	defer close(release)
+	n := startNode(t, withTiles(t, tiles.NewUpstream(up.URL+"/{z}/{x}/{y}", up.Client())))
+	_, cs := members(t, n, "anna")
+	c := cs[0]
+	b, _ := proto.Marshal(&pb.TileRequest{Z: 3, X: 1, Y: 1})
+	f, _ := proto.Marshal(&pb.Frame{Kind: &pb.Frame_Request{Request: &pb.Request{Id: 1000, Method: "tiles.get", Body: b}}})
+	if err := c.c.Write(context.Background(), websocket.MessageBinary, f); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond) // the upstream request is in flight
+	start := time.Now()
+	if st, ok := tryCall(c, "ping", &pb.Empty{}); !ok || st != pb.Status_STATUS_OK {
+		t.Fatalf("ping while a map piece loads: %v answered=%v", st, ok)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("ping took %v", d)
 	}
 }

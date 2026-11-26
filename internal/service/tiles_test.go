@@ -176,6 +176,16 @@ func TestTilesLocal(t *testing.T) {
 	if hits.Load() != 1 || peers.calls.Load() != 0 {
 		t.Fatalf("upstream hits %d, peer calls %d", hits.Load(), peers.calls.Load())
 	}
+	// any other failure is the plain sentinel: raw errors could carry the piece's path
+	broken := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer broken.Close()
+	tl.Upstream = tiles.NewUpstream(broken.URL+"/{z}/{x}/{y}", broken.Client())
+	if _, err := tl.Local(ctx, 13, 4567, 2345); err != tiles.ErrMissing {
+		t.Fatalf("%v", err)
+	}
+	tl.Upstream = up
 	// counters are for phones only
 	if tl.Served.Load() != 0 || tl.FromUpstream.Load() != 0 {
 		t.Fatal("Local counted as served")

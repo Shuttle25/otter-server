@@ -101,7 +101,7 @@ expiry; nodes skip and purge expired envelopes) and send media (WebRTC, DTLS-SRT
 embedded in `otter-node`** (Pion `turn/v5` v5.1.3, `internal/turnsrv`). Each phone uses the relay of its own node:
 `turn.credentials` (logged in) returns 12-hour TURN-REST credentials for this node only; phones ask on every call.
 Ports **UDP 3478, TCP 3478, TLS 5349** (only when `[wss]` has TLS), relays on **UDP 49160–49200**, IPv4 only. Limits:
-12 allocations per user, the port range per node, 200 kbit/s per allocation (`relay_kbps`); peers in private,
+12 allocations per user, the port range per node, 2000 kbit/s per allocation and direction (`relay_kbps`; 200 before 0.12.0); peers in private,
 loopback, link-local, CGNAT, NAT64, 6to4, Teredo and similar ranges are refused, and the node's own addresses only
 for its relay ports. The optional `[turn]` section needs the 0.8.0 binary; the per-node secret
 `/etc/otter/turn.secret` comes from `otter-node turn keygen` and never leaves the node. `deploy/turn-setup.sh LABEL`
@@ -110,6 +110,16 @@ firewall by hand. `deploy/status.sh` shows a TURN column, `otter-node stats` add
 `turn_relayed_bytes=`, `otter-node netlog` has the classes `auth`, `quota`, `listen`. `push.status` tells a caller
 whether the callee has a push token. Reference: [`deploy/README.md`](deploy/README.md) ("Calls (TURN, M8, D77)");
 decisions D76–D81; checklist [`docs/m8-manual-test.md`](docs/m8-manual-test.md).
+
+Video (M10, server 0.12.0): the phones add a video section to the same call (first offer audio-only, then one
+`add_video` re-offer; camera state in `CallMessage.media`), so video uses the **same TURN allocation** and the node
+only needs the higher rate: `relay_kbps` defaults to **2000** (the `turn on` log line shows it).
+`deploy/turn-kbps.sh LABEL KBPS` sets it explicitly on a 0.12.0+ node (`otter-node check`, `"relay_kbps":KBPS` in the
+new `turn on` line, rollback to `node.toml.pre-kbps`); rollout: every node first, then the rate, then the APK. Each
+closed allocation logs one line `turn allocation closed` with `duration_s`, `to_peer_` / `from_peer_` `avg_kbps`,
+`peak_kbps` (busiest second; up to 2 × `relay_kbps` with the one-second bucket), `dropped` and `rate_limited`, and a
+hashed user tag only (no names, no addresses). Decisions D125–D129; checklist
+[`docs/m10-manual-test.md`](docs/m10-manual-test.md).
 
 ## Private files (never commit)
 

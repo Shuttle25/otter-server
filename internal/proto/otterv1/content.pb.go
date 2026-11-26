@@ -995,6 +995,7 @@ type CallMessage struct {
 	//	*CallMessage_Answer
 	//	*CallMessage_Candidates
 	//	*CallMessage_Hangup
+	//	*CallMessage_Media
 	Kind          isCallMessage_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1080,6 +1081,15 @@ func (x *CallMessage) GetHangup() *CallHangup {
 	return nil
 }
 
+func (x *CallMessage) GetMedia() *CallMedia {
+	if x != nil {
+		if x, ok := x.Kind.(*CallMessage_Media); ok {
+			return x.Media
+		}
+	}
+	return nil
+}
+
 type isCallMessage_Kind interface {
 	isCallMessage_Kind()
 }
@@ -1100,6 +1110,10 @@ type CallMessage_Hangup struct {
 	Hangup *CallHangup `protobuf:"bytes,5,opt,name=hangup,proto3,oneof"`
 }
 
+type CallMessage_Media struct {
+	Media *CallMedia `protobuf:"bytes,6,opt,name=media,proto3,oneof"` // M10, D125: the sender's camera state
+}
+
 func (*CallMessage_Offer) isCallMessage_Kind() {}
 
 func (*CallMessage_Answer) isCallMessage_Kind() {}
@@ -1108,10 +1122,14 @@ func (*CallMessage_Candidates) isCallMessage_Kind() {}
 
 func (*CallMessage_Hangup) isCallMessage_Kind() {}
 
+func (*CallMessage_Media) isCallMessage_Kind() {}
+
 type CallOffer struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Sdp           string                 `protobuf:"bytes,1,opt,name=sdp,proto3" json:"sdp,omitempty"`          // includes the candidates gathered in the first ~2 s
-	Restart       bool                   `protobuf:"varint,2,opt,name=restart,proto3" json:"restart,omitempty"` // ICE restart within an existing call (same call_id)
+	Sdp           string                 `protobuf:"bytes,1,opt,name=sdp,proto3" json:"sdp,omitempty"`                            // includes the candidates gathered in the first ~2 s
+	Restart       bool                   `protobuf:"varint,2,opt,name=restart,proto3" json:"restart,omitempty"`                   // ICE restart within an existing call (same call_id)
+	Video         bool                   `protobuf:"varint,3,opt,name=video,proto3" json:"video,omitempty"`                       // M10: the sender's app can do video (0.12+); old apps ignore it
+	AddVideo      bool                   `protobuf:"varint,4,opt,name=add_video,json=addVideo,proto3" json:"add_video,omitempty"` // M10: re-offer within the call (same call_id) that adds the video section; never urgent
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1160,9 +1178,24 @@ func (x *CallOffer) GetRestart() bool {
 	return false
 }
 
+func (x *CallOffer) GetVideo() bool {
+	if x != nil {
+		return x.Video
+	}
+	return false
+}
+
+func (x *CallOffer) GetAddVideo() bool {
+	if x != nil {
+		return x.AddVideo
+	}
+	return false
+}
+
 type CallAnswer struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Sdp           string                 `protobuf:"bytes,1,opt,name=sdp,proto3" json:"sdp,omitempty"`
+	Video         bool                   `protobuf:"varint,2,opt,name=video,proto3" json:"video,omitempty"` // M10: the answerer's app can do video (0.12+)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1202,6 +1235,13 @@ func (x *CallAnswer) GetSdp() string {
 		return x.Sdp
 	}
 	return ""
+}
+
+func (x *CallAnswer) GetVideo() bool {
+	if x != nil {
+		return x.Video
+	}
+	return false
 }
 
 type IceCandidate struct {
@@ -1352,6 +1392,60 @@ func (x *CallHangup) GetReason() CallHangup_Reason {
 	return CallHangup_NORMAL
 }
 
+// The sender's camera state (M10, D125). Sent whenever it changes, NOT urgent (it must not use the call-wake
+// budget), same 2-minute record expiry as the other call messages. Apps before 0.12.0 ignore it.
+type CallMedia struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CameraOn      bool                   `protobuf:"varint,1,opt,name=camera_on,json=cameraOn,proto3" json:"camera_on,omitempty"` // video from this side is (about to be) shown; false also while the sender's screen is off
+	Paused        bool                   `protobuf:"varint,2,opt,name=paused,proto3" json:"paused,omitempty"`                     // camera on, sending stopped by the weak-link watchdog: show «Видео приостановлено: слабая связь»
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CallMedia) Reset() {
+	*x = CallMedia{}
+	mi := &file_otter_v1_content_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CallMedia) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CallMedia) ProtoMessage() {}
+
+func (x *CallMedia) ProtoReflect() protoreflect.Message {
+	mi := &file_otter_v1_content_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CallMedia.ProtoReflect.Descriptor instead.
+func (*CallMedia) Descriptor() ([]byte, []int) {
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *CallMedia) GetCameraOn() bool {
+	if x != nil {
+		return x.CameraOn
+	}
+	return false
+}
+
+func (x *CallMedia) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
+}
+
 var File_otter_v1_content_proto protoreflect.FileDescriptor
 
 const file_otter_v1_content_proto_rawDesc = "" +
@@ -1432,7 +1526,7 @@ const file_otter_v1_content_proto_rawDesc = "" +
 	"\x04Type\x12\r\n" +
 	"\tDELIVERED\x10\x00\x12\b\n" +
 	"\x04READ\x10\x01\"\x0e\n" +
-	"\fSessionReset\"\xf6\x01\n" +
+	"\fSessionReset\"\xa3\x02\n" +
 	"\vCallMessage\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\fR\x06callId\x12+\n" +
 	"\x05offer\x18\x02 \x01(\v2\x13.otter.v1.CallOfferH\x00R\x05offer\x12.\n" +
@@ -1440,14 +1534,18 @@ const file_otter_v1_content_proto_rawDesc = "" +
 	"\n" +
 	"candidates\x18\x04 \x01(\v2\x17.otter.v1.IceCandidatesH\x00R\n" +
 	"candidates\x12.\n" +
-	"\x06hangup\x18\x05 \x01(\v2\x14.otter.v1.CallHangupH\x00R\x06hangupB\x06\n" +
-	"\x04kind\"7\n" +
+	"\x06hangup\x18\x05 \x01(\v2\x14.otter.v1.CallHangupH\x00R\x06hangup\x12+\n" +
+	"\x05media\x18\x06 \x01(\v2\x13.otter.v1.CallMediaH\x00R\x05mediaB\x06\n" +
+	"\x04kind\"j\n" +
 	"\tCallOffer\x12\x10\n" +
 	"\x03sdp\x18\x01 \x01(\tR\x03sdp\x12\x18\n" +
-	"\arestart\x18\x02 \x01(\bR\arestart\"\x1e\n" +
+	"\arestart\x18\x02 \x01(\bR\arestart\x12\x14\n" +
+	"\x05video\x18\x03 \x01(\bR\x05video\x12\x1b\n" +
+	"\tadd_video\x18\x04 \x01(\bR\baddVideo\"4\n" +
 	"\n" +
 	"CallAnswer\x12\x10\n" +
-	"\x03sdp\x18\x01 \x01(\tR\x03sdp\"m\n" +
+	"\x03sdp\x18\x01 \x01(\tR\x03sdp\x12\x14\n" +
+	"\x05video\x18\x02 \x01(\bR\x05video\"m\n" +
 	"\fIceCandidate\x12\x17\n" +
 	"\asdp_mid\x18\x01 \x01(\tR\x06sdpMid\x12&\n" +
 	"\x0fsdp_mline_index\x18\x02 \x01(\x05R\rsdpMlineIndex\x12\x1c\n" +
@@ -1466,7 +1564,10 @@ const file_otter_v1_content_proto_rawDesc = "" +
 	"\bDECLINED\x10\x02\x12\v\n" +
 	"\aTIMEOUT\x10\x03\x12\n" +
 	"\n" +
-	"\x06FAILED\x10\x04BI\n" +
+	"\x06FAILED\x10\x04\"@\n" +
+	"\tCallMedia\x12\x1b\n" +
+	"\tcamera_on\x18\x01 \x01(\bR\bcameraOn\x12\x16\n" +
+	"\x06paused\x18\x02 \x01(\bR\x06pausedBI\n" +
 	"\x15app.ottermsg.proto.v1P\x01Z.ottermsg/server/internal/proto/otterv1;otterv1b\x06proto3"
 
 var (
@@ -1482,7 +1583,7 @@ func file_otter_v1_content_proto_rawDescGZIP() []byte {
 }
 
 var file_otter_v1_content_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_otter_v1_content_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_otter_v1_content_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_otter_v1_content_proto_goTypes = []any{
 	(GroupEvent_Type)(0),          // 0: otter.v1.GroupEvent.Type
 	(ReceiptMessage_Type)(0),      // 1: otter.v1.ReceiptMessage.Type
@@ -1504,6 +1605,7 @@ var file_otter_v1_content_proto_goTypes = []any{
 	(*IceCandidate)(nil),          // 17: otter.v1.IceCandidate
 	(*IceCandidates)(nil),         // 18: otter.v1.IceCandidates
 	(*CallHangup)(nil),            // 19: otter.v1.CallHangup
+	(*CallMedia)(nil),             // 20: otter.v1.CallMedia
 }
 var file_otter_v1_content_proto_depIdxs = []int32{
 	4,  // 0: otter.v1.Content.data:type_name -> otter.v1.DataMessage
@@ -1521,13 +1623,14 @@ var file_otter_v1_content_proto_depIdxs = []int32{
 	16, // 12: otter.v1.CallMessage.answer:type_name -> otter.v1.CallAnswer
 	18, // 13: otter.v1.CallMessage.candidates:type_name -> otter.v1.IceCandidates
 	19, // 14: otter.v1.CallMessage.hangup:type_name -> otter.v1.CallHangup
-	17, // 15: otter.v1.IceCandidates.candidates:type_name -> otter.v1.IceCandidate
-	2,  // 16: otter.v1.CallHangup.reason:type_name -> otter.v1.CallHangup.Reason
-	17, // [17:17] is the sub-list for method output_type
-	17, // [17:17] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	20, // 15: otter.v1.CallMessage.media:type_name -> otter.v1.CallMedia
+	17, // 16: otter.v1.IceCandidates.candidates:type_name -> otter.v1.IceCandidate
+	2,  // 17: otter.v1.CallHangup.reason:type_name -> otter.v1.CallHangup.Reason
+	18, // [18:18] is the sub-list for method output_type
+	18, // [18:18] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_otter_v1_content_proto_init() }
@@ -1548,6 +1651,7 @@ func file_otter_v1_content_proto_init() {
 		(*CallMessage_Answer)(nil),
 		(*CallMessage_Candidates)(nil),
 		(*CallMessage_Hangup)(nil),
+		(*CallMessage_Media)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1555,7 +1659,7 @@ func file_otter_v1_content_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_otter_v1_content_proto_rawDesc), len(file_otter_v1_content_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

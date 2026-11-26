@@ -461,3 +461,13 @@ func TestRevokedUserRefusedOnEveryRequest(t *testing.T) {
 	}
 	waitFor(t, "revoked netlog line", func() bool { return strings.Contains(nl.String(), "revoked user") })
 }
+
+func TestTurnOnLogShowsTheRelayRate(t *testing.T) {
+	var buf syncBuf
+	cfg := testConfig(bytes.Repeat([]byte{5}, SecretLen), 4, 41, netlog.Nop{})
+	cfg.Log = slog.New(slog.NewJSONHandler(&buf, nil))
+	startCfg(t, cfg)
+	if s := buf.String(); !strings.Contains(s, `"msg":"turn on"`) || !strings.Contains(s, `"relay_kbps":2000`) {
+		t.Fatalf("turn on line without the rate: %s", s)
+	}
+}

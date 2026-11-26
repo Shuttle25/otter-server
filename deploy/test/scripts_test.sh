@@ -866,4 +866,61 @@ out=$(PATH="$work/stub:$PATH" deploy/upgrade-all.sh 0.10.1-st --only n1 --no-new
 if grep -q 'sha256sum\|bash -s' "$work/ssh.log"; then fail "--no-sandbox ran sandbox-setup: $(cat "$work/ssh.log")"; fi
 grep -q '^n1 .*already 0.10.1-st, TURN ok$' <<< "$out" || fail "--no-sandbox summary: $out"
 rm -f "$work/ssh.log" dist/otter-node_0.10.1-st_linux_*
+# --- turn-kbps.sh (M10, D129): stubbed ssh; the probe answers "$VER / $HAS"; the remote script's stdin is saved
+if out=$(deploy/turn-kbps.sh 2>&1); then fail "turn-kbps without arguments"; fi
+grep -q 'usage: turn-kbps.sh LABEL KBPS' <<< "$out" || fail "turn-kbps usage: $out"
+if deploy/turn-kbps.sh n1 fast >/dev/null 2>&1; then fail "turn-kbps accepted a word"; fi
+if deploy/turn-kbps.sh n1 2000 extra >/dev/null 2>&1; then fail "turn-kbps accepted an extra argument"; fi
+deploy/hosts.sh rm n2 >/dev/null # harden-check above gave n2 a host
+if out=$(deploy/turn-kbps.sh n2 2000 2>&1); then fail "turn-kbps without a host"; fi
+grep -q 'hosts.sh set n2' <<< "$out" || fail "turn-kbps host message: $out"
+cat > "$work/stub/ssh" <<STUB
+#!/bin/sh
+echo "ssh \$*" >> "$work/ssh.log"
+case "\$*" in
+  *"bash -s"*) cat > "$work/kbps-remote.sh"; [ -z "\$REMOTE_FAIL" ] || exit 1; echo "relay_kbps is 2000" ;;
+  *"otter-node version"*) printf '%s\n%s\n' "\${VER:-0.12.0}" "\${HAS:-turn}" ;;
+esac
+STUB
+chmod +x "$work/stub/ssh"
+kbps() { rm -f "$work/ssh.log" "$work/kbps-remote.sh"; touch "$work/ssh.log"; PATH="$work/stub:$PATH" deploy/turn-kbps.sh "$@" < /dev/null 2>&1; }
+out=$(kbps n1 2000) || fail "turn-kbps: $out"
+grep -q '^ssh -p 22 .*root@n1.example bash -s -- 2000$' "$work/ssh.log" || fail "turn-kbps remote call: $(cat "$work/ssh.log")"
+grep -q 'n1: TURN relay_kbps = 2000' <<< "$out" || fail "turn-kbps summary: $out"
+for v in 0.11.0 dev-abc123; do
+  if out=$(VER=$v kbps n1 2000); then fail "turn-kbps accepted $v"; fi
+  grep -q 'install 0.12.0 first' <<< "$out" || fail "turn-kbps old-version message: $out"
+  if grep -q 'bash -s' "$work/ssh.log"; then fail "turn-kbps changed a $v node"; fi
+done
+if out=$(HAS=no-turn kbps n1 2000); then fail "turn-kbps without [turn]"; fi
+grep -q 'turn-setup.sh n1' <<< "$out" || fail "turn-kbps no-turn hint: $out"
+if out=$(REMOTE_FAIL=1 kbps n1 2000); then fail "turn-kbps ignored a remote failure"; fi
+grep -q 'previous config' <<< "$out" || fail "turn-kbps failure message: $out"
+# the remote script itself against the fake /etc/otter
+r="$work/kbps-remote.sh"; kbps n1 2000 >/dev/null
+bash -n "$r" || fail "turn-kbps remote script syntax"
+sed -e "s#/etc/otter#$fake/etc#g" -e 's#/usr/local/bin/otter-node#otter-node#g' \
+  -e 's#/usr/local/lib/otter/health.sh#health.sh#g' "$r" > "$work/kbps-local.sh"
+printf '#!/bin/sh\necho "{\\"msg\\":\\"turn on\\",\\"relay_kbps\\":${SEEN:-2000}}"\n' > "$fake/bin/journalctl"
+chmod +x "$fake/bin/journalctl"
+withturn=$'data_dir = "/var/lib/otter"\n\n[turn]\nenabled = true\nrelay_ip = "192.0.2.1"\nrelay_kbps = 200\n\n[limits]\nmax_blob = "50MiB"'
+kremote() { rm -f "$fake/actions.log"; PATH="$fake/bin:$PATH" bash "$work/kbps-local.sh" "$@" 2>&1; }
+printf '%s\n' "$withturn" > "$fake/etc/node.toml"
+out=$(kremote 2000) || fail "kbps remote: $out"
+cfg=$(cat "$fake/etc/node.toml")
+[[ "$(grep -c '^relay_kbps' <<< "$cfg")" == 1 ]] && grep -q '^relay_kbps = 2000$' <<< "$cfg" || fail "kbps remote: $cfg"
+[[ "$(sed -n '/^\[turn\]/{n;p}' <<< "$cfg")" == "relay_kbps = 2000" ]] || fail "relay_kbps not under [turn]: $cfg"
+grep -q '^max_blob = "50MiB"$' <<< "$cfg" && grep -q '^relay_ip = "192.0.2.1"$' <<< "$cfg" || fail "kbps remote lost lines: $cfg"
+[[ "$(cat "$fake/etc/node.toml.pre-kbps")" == "$withturn" ]] || fail "node.toml.pre-kbps is not the old config"
+[[ ! -e "$fake/etc/node.toml.new" ]] || fail "kbps: node.toml.new left behind"
+printf 'data_dir = "/var/lib/otter"\n\n[turn]\nenabled = true\nrelay_ip = "192.0.2.1"\n' > "$fake/etc/node.toml"
+out=$(kremote 2000) || fail "kbps remote (no line yet): $out"
+grep -q '^relay_kbps = 2000$' "$fake/etc/node.toml" || fail "kbps remote (no line yet): $(cat "$fake/etc/node.toml")"
+printf '%s\n' "$withturn" > "$fake/etc/node.toml"
+if out=$(SEEN=200 kremote 2000); then fail "kbps remote ignored a node that did not take the rate"; fi
+[[ "$(cat "$fake/etc/node.toml")" == "$withturn" ]] || fail "kbps: no rollback: $(cat "$fake/etc/node.toml")"
+[[ "$(grep -c '^systemctl restart otter-node$' "$fake/actions.log")" == 2 ]] || fail "kbps rollback restarts: $(cat "$fake/actions.log")"
+if out=$(CHECK_FAIL=1 kremote 2000); then fail "kbps remote ignored a failed check"; fi
+[[ "$(cat "$fake/etc/node.toml")" == "$withturn" && ! -e "$fake/etc/node.toml.new" ]] || fail "kbps: failed check changed the config"
+[[ ! -e "$fake/actions.log" ]] || fail "kbps: failed check restarted: $(cat "$fake/actions.log")"
 echo "scripts test: ok"

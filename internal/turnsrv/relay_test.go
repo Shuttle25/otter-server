@@ -1,7 +1,9 @@
 package turnsrv
 
 import (
+	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -31,6 +33,8 @@ func (f *fakePC) ReadFrom(p []byte) (int, net.Addr, error) {
 	return copy(p, b), &net.UDPAddr{IP: net.IPv4(8, 8, 8, 8), Port: 9}, nil
 }
 
+func (f *fakePC) Close() error { return nil }
+
 func (f *fakePC) n() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.writes) }
 
 type clock struct {
@@ -51,7 +55,7 @@ func TestLimitedConnWrite(t *testing.T) {
 	st := &Stats{}
 	g := testGen(st, clk)
 	f := &fakePC{reads: make(chan []byte, 4)}
-	c := g.wrap(f)
+	c := g.wrap(f, "t")
 	own := &net.UDPAddr{IP: net.IPv4(203, 0, 113, 7), Port: 3478}
 	ownSSH := &net.UDPAddr{IP: net.IPv4(198, 51, 100, 3), Port: 22} // another address of the node
 	peer := &net.UDPAddr{IP: net.IPv4(8, 8, 8, 8), Port: 9}
@@ -80,7 +84,7 @@ func TestLimitedConnRead(t *testing.T) {
 	clk := &clock{t: time.Unix(0, 0)}
 	st := &Stats{}
 	f := &fakePC{reads: make(chan []byte, 4)}
-	c := testGen(st, clk).wrap(f)
+	c := testGen(st, clk).wrap(f, "t")
 	f.reads <- make([]byte, 800)
 	f.reads <- make([]byte, 800) // over the cap: dropped, the read waits for the next packet
 	f.reads <- make([]byte, 100)
@@ -137,5 +141,40 @@ func TestRelayPortRange(t *testing.T) {
 	}
 	if _, ok := pc.(*limitedConn); !ok {
 		t.Fatal("relay conn is not rate limited")
+	}
+}
+
+func TestAllocationClosedLogLine(t *testing.T) {
+	clk := &clock{t: time.Unix(1000, 0)}
+	var buf syncBuf
+	g := testGen(&Stats{}, clk) // 1000 B/s per direction
+	g.log = slog.New(slog.NewJSONHandler(&buf, nil))
+	f := &fakePC{reads: make(chan []byte, 4)}
+	c := g.wrap(f, "0123456789abcdef")
+	peer := &net.UDPAddr{IP: net.IPv4(8, 8, 8, 8), Port: 9}
+	c.WriteTo(make([]byte, 600), peer)                                                // second 0: 600 B to the peer
+	c.WriteTo(make([]byte, 600), peer)                                                // over the cap: dropped by the rate limiter
+	c.WriteTo(make([]byte, 50), &net.UDPAddr{IP: net.IPv4(203, 0, 113, 7), Port: 22}) // own address: blocked, not a rate drop
+	clk.add(time.Second)
+	c.WriteTo(make([]byte, 400), peer) // second 1
+	f.reads <- make([]byte, 250)
+	if _, _, err := c.ReadFrom(make([]byte, 2000)); err != nil { // 250 B from the peer
+		t.Fatal(err)
+	}
+	clk.add(3 * time.Second)
+	c.Close()
+	c.Close() // logged once
+	out := buf.String()
+	if strings.Count(out, `"msg":"turn allocation closed"`) != 1 {
+		t.Fatalf("want one line: %s", out)
+	}
+	for _, want := range []string{`"user":"0123456789abcdef"`, `"duration_s":4`, `"to_peer_avg_kbps":2`, `"to_peer_peak_kbps":5`,
+		`"to_peer_dropped":1`, `"from_peer_avg_kbps":1`, `"from_peer_peak_kbps":2`, `"from_peer_dropped":0`, `"rate_limited":true`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %s in %s", want, out)
+		}
+	}
+	if strings.Contains(out, "8.8.8.8") || strings.Contains(out, "203.0.113.7") {
+		t.Fatalf("addresses in the log: %s", out)
 	}
 }

@@ -1,0 +1,7 @@
+
+[tiles]
+# Map pieces for phones (M11, D141). With upstream set, this node fetches missing pieces from the public source
+# (it sees this node's IP and the area, never who looks). Leave it empty on a node in a censored country: it then
+# asks its peers. Turn on or off later with deploy/tiles-upstream.sh LABEL on|off.
+# upstream = "https://tiles.openfreemap.org/planet"
+# cache_mb = 2048

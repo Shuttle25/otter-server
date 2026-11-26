@@ -36,6 +36,8 @@ if version_ge "$version" 0.8.0; then
   envsubst '${OTTER_IP}' < "$ROOT/deploy/templates/node.toml.turn" >> "$b/node.toml"
   say "TURN relay for calls on (relay_ip $OTTER_IP)"
 fi
+# [tiles] (commented, M11) only for 0.13.0+: older binaries refuse unknown config keys
+if version_ge "$version" 0.13.0; then cat "$ROOT/deploy/templates/node.toml.tiles" >> "$b/node.toml"; fi
 cp "$ROOT"/deploy/templates/otter-node.service "$ROOT"/deploy/templates/otter-backup.service "$ROOT"/deploy/templates/otter-backup.timer "$b/"
 cp -r "$ROOT/deploy/templates/site/." "$b/site/"
 cp "$ROOT"/deploy/bundle/*.sh "$b/"

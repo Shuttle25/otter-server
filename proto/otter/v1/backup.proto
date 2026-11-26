@@ -20,6 +20,7 @@ message BackupSnapshot {
   repeated BackupGroup groups = 11;
   uint32 photo_auto_download = 12;
   bool photo_save_to_gallery = 13;
+  bool news_muted = 14;         // «Новости Выдры» muted (D146); the news chat itself is not backed up (D67)
 }
 
 message BackupContact {
@@ -31,6 +32,7 @@ message BackupContact {
 message BackupConversation {
   int64 id = 1; bytes peer_user_id = 2; string title = 3; int64 last_activity_ms = 4;
   int32 unread = 5; string draft = 6; bytes group_id = 7; int32 type = 8;
+  bool muted = 9;               // D146
 }
 
 message BackupMessage {

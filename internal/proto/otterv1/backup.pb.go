@@ -37,6 +37,7 @@ type BackupSnapshot struct {
 	Groups             []*BackupGroup         `protobuf:"bytes,11,rep,name=groups,proto3" json:"groups,omitempty"`
 	PhotoAutoDownload  uint32                 `protobuf:"varint,12,opt,name=photo_auto_download,json=photoAutoDownload,proto3" json:"photo_auto_download,omitempty"`
 	PhotoSaveToGallery bool                   `protobuf:"varint,13,opt,name=photo_save_to_gallery,json=photoSaveToGallery,proto3" json:"photo_save_to_gallery,omitempty"`
+	NewsMuted          bool                   `protobuf:"varint,14,opt,name=news_muted,json=newsMuted,proto3" json:"news_muted,omitempty"` // «Новости Выдры» muted (D146); the news chat itself is not backed up (D67)
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -162,6 +163,13 @@ func (x *BackupSnapshot) GetPhotoSaveToGallery() bool {
 	return false
 }
 
+func (x *BackupSnapshot) GetNewsMuted() bool {
+	if x != nil {
+		return x.NewsMuted
+	}
+	return false
+}
+
 type BackupContact struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	UserId          []byte                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
@@ -280,6 +288,7 @@ type BackupConversation struct {
 	Draft          string                 `protobuf:"bytes,6,opt,name=draft,proto3" json:"draft,omitempty"`
 	GroupId        []byte                 `protobuf:"bytes,7,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
 	Type           int32                  `protobuf:"varint,8,opt,name=type,proto3" json:"type,omitempty"`
+	Muted          bool                   `protobuf:"varint,9,opt,name=muted,proto3" json:"muted,omitempty"` // D146
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -368,6 +377,13 @@ func (x *BackupConversation) GetType() int32 {
 		return x.Type
 	}
 	return 0
+}
+
+func (x *BackupConversation) GetMuted() bool {
+	if x != nil {
+		return x.Muted
+	}
+	return false
 }
 
 type BackupMessage struct {
@@ -834,7 +850,7 @@ var File_otter_v1_backup_proto protoreflect.FileDescriptor
 
 const file_otter_v1_backup_proto_rawDesc = "" +
 	"\n" +
-	"\x15otter/v1/backup.proto\x12\botter.v1\"\xa4\x04\n" +
+	"\x15otter/v1/backup.proto\x12\botter.v1\"\xc3\x04\n" +
 	"\x0eBackupSnapshot\x12\x16\n" +
 	"\x06format\x18\x01 \x01(\rR\x06format\x12\x1d\n" +
 	"\n" +
@@ -850,7 +866,9 @@ const file_otter_v1_backup_proto_rawDesc = "" +
 	" \x03(\v2\x17.otter.v1.BackupMessageR\bmessages\x12-\n" +
 	"\x06groups\x18\v \x03(\v2\x15.otter.v1.BackupGroupR\x06groups\x12.\n" +
 	"\x13photo_auto_download\x18\f \x01(\rR\x11photoAutoDownload\x121\n" +
-	"\x15photo_save_to_gallery\x18\r \x01(\bR\x12photoSaveToGallery\"\xb1\x02\n" +
+	"\x15photo_save_to_gallery\x18\r \x01(\bR\x12photoSaveToGallery\x12\x1d\n" +
+	"\n" +
+	"news_muted\x18\x0e \x01(\bR\tnewsMuted\"\xb1\x02\n" +
 	"\rBackupContact\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\fR\x06userId\x12\x1a\n" +
 	"\busername\x18\x02 \x01(\tR\busername\x12!\n" +
@@ -861,7 +879,7 @@ const file_otter_v1_backup_proto_rawDesc = "" +
 	"\bverified\x18\x06 \x01(\bR\bverified\x12)\n" +
 	"\x10identity_changed\x18\a \x01(\bR\x0fidentityChanged\x12\x18\n" +
 	"\arevoked\x18\b \x01(\bR\arevoked\x12#\n" +
-	"\rentry_version\x18\t \x01(\x03R\fentryVersion\"\xe3\x01\n" +
+	"\rentry_version\x18\t \x01(\x03R\fentryVersion\"\xf9\x01\n" +
 	"\x12BackupConversation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12 \n" +
 	"\fpeer_user_id\x18\x02 \x01(\fR\n" +
@@ -871,7 +889,8 @@ const file_otter_v1_backup_proto_rawDesc = "" +
 	"\x06unread\x18\x05 \x01(\x05R\x06unread\x12\x14\n" +
 	"\x05draft\x18\x06 \x01(\tR\x05draft\x12\x19\n" +
 	"\bgroup_id\x18\a \x01(\fR\agroupId\x12\x12\n" +
-	"\x04type\x18\b \x01(\x05R\x04type\"\xce\x03\n" +
+	"\x04type\x18\b \x01(\x05R\x04type\x12\x14\n" +
+	"\x05muted\x18\t \x01(\bR\x05muted\"\xce\x03\n" +
 	"\rBackupMessage\x12\x1d\n" +
 	"\n" +
 	"message_id\x18\x01 \x01(\fR\tmessageId\x12'\n" +

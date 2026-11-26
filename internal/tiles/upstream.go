@@ -50,9 +50,10 @@ type Upstream struct {
 }
 
 type call struct {
-	done chan struct{}
-	data []byte
-	err  error
+	done    chan struct{}
+	data    []byte
+	err     error
+	callers int // guarded by Upstream.mu; lets tests see a caller join
 }
 
 // tokenBucket allows rate tokens per second with the given burst; guarded by Upstream.mu.
@@ -121,6 +122,7 @@ func (u *Upstream) Fetch(ctx context.Context, z, x, y uint32) ([]byte, error) {
 		u.flight[k] = c
 		go u.run(context.WithoutCancel(ctx), k, c)
 	}
+	c.callers++
 	u.mu.Unlock()
 	select {
 	case <-c.done:

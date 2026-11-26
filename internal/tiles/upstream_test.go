@@ -442,6 +442,18 @@ func TestUpstreamCapsFetchesInFlight(t *testing.T) {
 	// joining a piece already in flight is still allowed
 	joined := make(chan error, 1)
 	go func() { _, err := u.Fetch(context.Background(), 14, 0, 0); joined <- err }()
+	for {
+		u.mu.Lock()
+		n := u.flight[key{14, 0, 0}].callers
+		u.mu.Unlock()
+		if n == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("joiner never attached")
+		}
+		time.Sleep(time.Millisecond)
+	}
 	close(release)
 	wg.Wait()
 	if err := <-joined; err != nil {

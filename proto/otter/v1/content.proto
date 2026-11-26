@@ -118,10 +118,13 @@ message CallMessage {
 message CallOffer {
   string sdp = 1;     // includes the candidates gathered in the first ~2 s
   bool restart = 2;   // ICE restart within an existing call (same call_id)
+  bool video = 3;      // M10: the sender's app can do video (0.12+); old apps ignore it
+  bool add_video = 4;  // M10: re-offer within the call (same call_id) that adds the video section; never urgent
 }
 
 message CallAnswer {
   string sdp = 1;
+  bool video = 2;      // M10: the answerer's app can do video (0.12+)
 }
 
 message IceCandidate {

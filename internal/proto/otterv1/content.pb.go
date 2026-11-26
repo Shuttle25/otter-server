@@ -1126,8 +1126,10 @@ func (*CallMessage_Media) isCallMessage_Kind() {}
 
 type CallOffer struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Sdp           string                 `protobuf:"bytes,1,opt,name=sdp,proto3" json:"sdp,omitempty"`          // includes the candidates gathered in the first ~2 s
-	Restart       bool                   `protobuf:"varint,2,opt,name=restart,proto3" json:"restart,omitempty"` // ICE restart within an existing call (same call_id)
+	Sdp           string                 `protobuf:"bytes,1,opt,name=sdp,proto3" json:"sdp,omitempty"`                            // includes the candidates gathered in the first ~2 s
+	Restart       bool                   `protobuf:"varint,2,opt,name=restart,proto3" json:"restart,omitempty"`                   // ICE restart within an existing call (same call_id)
+	Video         bool                   `protobuf:"varint,3,opt,name=video,proto3" json:"video,omitempty"`                       // M10: the sender's app can do video (0.12+); old apps ignore it
+	AddVideo      bool                   `protobuf:"varint,4,opt,name=add_video,json=addVideo,proto3" json:"add_video,omitempty"` // M10: re-offer within the call (same call_id) that adds the video section; never urgent
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1176,9 +1178,24 @@ func (x *CallOffer) GetRestart() bool {
 	return false
 }
 
+func (x *CallOffer) GetVideo() bool {
+	if x != nil {
+		return x.Video
+	}
+	return false
+}
+
+func (x *CallOffer) GetAddVideo() bool {
+	if x != nil {
+		return x.AddVideo
+	}
+	return false
+}
+
 type CallAnswer struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Sdp           string                 `protobuf:"bytes,1,opt,name=sdp,proto3" json:"sdp,omitempty"`
+	Video         bool                   `protobuf:"varint,2,opt,name=video,proto3" json:"video,omitempty"` // M10: the answerer's app can do video (0.12+)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1218,6 +1235,13 @@ func (x *CallAnswer) GetSdp() string {
 		return x.Sdp
 	}
 	return ""
+}
+
+func (x *CallAnswer) GetVideo() bool {
+	if x != nil {
+		return x.Video
+	}
+	return false
 }
 
 type IceCandidate struct {
@@ -1512,13 +1536,16 @@ const file_otter_v1_content_proto_rawDesc = "" +
 	"candidates\x12.\n" +
 	"\x06hangup\x18\x05 \x01(\v2\x14.otter.v1.CallHangupH\x00R\x06hangup\x12+\n" +
 	"\x05media\x18\x06 \x01(\v2\x13.otter.v1.CallMediaH\x00R\x05mediaB\x06\n" +
-	"\x04kind\"7\n" +
+	"\x04kind\"j\n" +
 	"\tCallOffer\x12\x10\n" +
 	"\x03sdp\x18\x01 \x01(\tR\x03sdp\x12\x18\n" +
-	"\arestart\x18\x02 \x01(\bR\arestart\"\x1e\n" +
+	"\arestart\x18\x02 \x01(\bR\arestart\x12\x14\n" +
+	"\x05video\x18\x03 \x01(\bR\x05video\x12\x1b\n" +
+	"\tadd_video\x18\x04 \x01(\bR\baddVideo\"4\n" +
 	"\n" +
 	"CallAnswer\x12\x10\n" +
-	"\x03sdp\x18\x01 \x01(\tR\x03sdp\"m\n" +
+	"\x03sdp\x18\x01 \x01(\tR\x03sdp\x12\x14\n" +
+	"\x05video\x18\x02 \x01(\bR\x05video\"m\n" +
 	"\fIceCandidate\x12\x17\n" +
 	"\asdp_mid\x18\x01 \x01(\tR\x06sdpMid\x12&\n" +
 	"\x0fsdp_mline_index\x18\x02 \x01(\x05R\rsdpMlineIndex\x12\x1c\n" +

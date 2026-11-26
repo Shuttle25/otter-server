@@ -88,6 +88,17 @@ message DirectoryLookupRequest {
   string username = 1;
 }
 
+// M11 (D141): one vector map piece. z <= 14, x and y < 2^z. Answer: TileResponse, NOT_FOUND, QUOTA.
+message TileRequest {
+  uint32 z = 1;
+  uint32 x = 2;
+  uint32 y = 3;
+}
+
+message TileResponse {
+  bytes data = 1; // as served upstream (Mapbox Vector Tile, usually gzip), <= 1 MiB
+}
+
 message PreKeyFetchRequest {
   bytes user_id = 1;
   uint32 device_id = 2;

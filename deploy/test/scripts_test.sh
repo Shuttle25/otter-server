@@ -457,6 +457,13 @@ grep -q '^relay_ip = "192.0.2.1"$' <<< "$toml" || fail "0.8.0 bundle relay_ip: $
 [[ "$(grep -c '^\[' <<< "$toml")" == "$(grep '^\[' <<< "$toml" | sort -u | wc -l)" ]] || fail "duplicate sections: $toml"
 if grep -q 'turn.secret$' <<< "$(tar -tzf dist/bundle-n1.tar.gz)"; then fail "a TURN secret in the bundle"; fi
 rm -f dist/bundle-n1.*
+if grep -q 'tiles' <<< "$toml"; then fail "0.8.0 bundle has [tiles]"; fi
+touch dist/otter-node_0.13.0-st_linux_amd64 dist/otter-node_0.13.0-st_linux_arm64
+deploy/make-bundle.sh n1 0.13.0-st >/dev/null || fail "make-bundle 0.13.0-st"
+toml=$(tar -xzOf dist/bundle-n1.tar.gz bundle-n1/node.toml)
+grep -q '^\[tiles\]$' <<< "$toml" && grep -q '^# upstream = "https://tiles.openfreemap.org/planet"$' <<< "$toml" || fail "0.13.0 bundle without [tiles]: $toml"
+[[ "$(grep -c '^\[' <<< "$toml")" == "$(grep '^\[' <<< "$toml" | sort -u | wc -l)" ]] || fail "duplicate sections (tiles): $toml"
+rm -f dist/bundle-n1.* dist/otter-node_0.13.0-st_linux_*
 deploy/make-bundle.sh n1 0.0.0-st >/dev/null || fail "make-bundle 0.0.0-st"
 if grep -q 'turn' <<< "$(tar -xzOf dist/bundle-n1.tar.gz bundle-n1/node.toml)"; then fail "pre-0.8.0 bundle has [turn]"; fi
 rm -f dist/bundle-n1.*
@@ -923,4 +930,63 @@ if out=$(SEEN=200 kremote 2000); then fail "kbps remote ignored a node that did 
 if out=$(CHECK_FAIL=1 kremote 2000); then fail "kbps remote ignored a failed check"; fi
 [[ "$(cat "$fake/etc/node.toml")" == "$withturn" && ! -e "$fake/etc/node.toml.new" ]] || fail "kbps: failed check changed the config"
 [[ ! -e "$fake/actions.log" ]] || fail "kbps: failed check restarted: $(cat "$fake/actions.log")"
+# --- tiles-upstream.sh (M11, D141): same stubs; the probe answers "$VER"
+if out=$(deploy/tiles-upstream.sh 2>&1); then fail "tiles-upstream without arguments"; fi
+grep -q 'usage: tiles-upstream.sh LABEL on|off' <<< "$out" || fail "tiles-upstream usage: $out"
+if deploy/tiles-upstream.sh n1 maybe >/dev/null 2>&1; then fail "tiles-upstream accepted a word"; fi
+if deploy/tiles-upstream.sh n1 on extra >/dev/null 2>&1; then fail "tiles-upstream accepted an extra argument"; fi
+if out=$(deploy/tiles-upstream.sh n2 on 2>&1); then fail "tiles-upstream without a host"; fi
+grep -q 'hosts.sh set n2' <<< "$out" || fail "tiles-upstream host message: $out"
+cat > "$work/stub/ssh" <<STUB
+#!/bin/sh
+echo "ssh \$*" >> "$work/ssh.log"
+case "\$*" in
+  *"bash -s"*) cat > "$work/tiles-remote.sh"; [ -z "\$REMOTE_FAIL" ] || exit 1; echo "tiles upstream is on" ;;
+  *"otter-node version"*) printf '%s\n' "\${VER:-0.13.0}" ;;
+esac
+STUB
+chmod +x "$work/stub/ssh"
+tiles() { rm -f "$work/ssh.log" "$work/tiles-remote.sh"; touch "$work/ssh.log"; PATH="$work/stub:$PATH" deploy/tiles-upstream.sh "$@" < /dev/null 2>&1; }
+out=$(tiles n1 on) || fail "tiles-upstream: $out"
+grep -q '^ssh -p 22 .*root@n1.example bash -s -- on$' "$work/ssh.log" || fail "tiles-upstream remote call: $(cat "$work/ssh.log")"
+grep -q 'n1: tiles upstream on' <<< "$out" || fail "tiles-upstream summary: $out"
+for v in 0.12.0 dev-abc123; do
+  if out=$(VER=$v tiles n1 on); then fail "tiles-upstream accepted $v"; fi
+  grep -q 'install 0.13.0 first' <<< "$out" || fail "tiles-upstream old-version message: $out"
+  if grep -q 'bash -s' "$work/ssh.log"; then fail "tiles-upstream changed a $v node"; fi
+done
+if out=$(REMOTE_FAIL=1 tiles n1 on); then fail "tiles-upstream ignored a remote failure"; fi
+grep -q 'previous config' <<< "$out" || fail "tiles-upstream failure message: $out"
+# the remote script itself against the fake /etc/otter
+r="$work/tiles-remote.sh"; tiles n1 on >/dev/null
+bash -n "$r" || fail "tiles-upstream remote script syntax"
+sed -e "s#/etc/otter#$fake/etc#g" -e 's#/usr/local/bin/otter-node#otter-node#g' \
+  -e 's#/usr/local/lib/otter/health.sh#health.sh#g' "$r" > "$work/tiles-local.sh"
+printf '#!/bin/sh\necho "{\\"msg\\":\\"tiles on\\",\\"upstream\\":${SEEN:-true}}"\n' > "$fake/bin/journalctl"
+chmod +x "$fake/bin/journalctl"
+url='upstream = "https://tiles.openfreemap.org/planet"'
+tremote() { rm -f "$fake/actions.log"; PATH="$fake/bin:$PATH" bash "$work/tiles-local.sh" "$@" 2>&1; }
+plain=$'data_dir = "/var/lib/otter"\n\n[turn]\nrelay_ip = "192.0.2.1"\n\n[limits]\nmax_blob = "50MiB"'
+printf '%s\n' "$plain" > "$fake/etc/node.toml"
+out=$(tremote on) || fail "tiles remote (no section): $out"
+cfg=$(cat "$fake/etc/node.toml")
+[[ "$(grep -c '^\[tiles\]' <<< "$cfg")" == 1 && "$(grep -c '^upstream' <<< "$cfg")" == 1 ]] && grep -qxF "$url" <<< "$cfg" || fail "tiles remote (no section): $cfg"
+[[ "$(sed -n '/^\[tiles\]/{n;p}' <<< "$cfg")" == "$url" ]] || fail "upstream not under [tiles]: $cfg"
+grep -q '^max_blob = "50MiB"$' <<< "$cfg" || fail "tiles remote lost lines: $cfg"
+[[ "$(cat "$fake/etc/node.toml.pre-tiles")" == "$plain" ]] || fail "node.toml.pre-tiles is not the old config"
+[[ ! -e "$fake/etc/node.toml.new" ]] || fail "tiles: node.toml.new left behind"
+on_cfg=$cfg
+out=$(tremote on) || fail "tiles remote (twice): $out"
+[[ "$(cat "$fake/etc/node.toml")" == "$on_cfg" ]] || fail "tiles on twice changed the file: $(cat "$fake/etc/node.toml")"
+out=$(SEEN=false tremote off) || fail "tiles remote off: $out"
+cfg=$(cat "$fake/etc/node.toml")
+if grep -q '^upstream' <<< "$cfg"; then fail "tiles off kept the line: $cfg"; fi
+grep -q '^\[tiles\]$' <<< "$cfg" && grep -q '^max_blob = "50MiB"$' <<< "$cfg" || fail "tiles off lost lines: $cfg"
+printf '%s\n' "$on_cfg" > "$fake/etc/node.toml"
+if out=$(SEEN=false tremote on); then fail "tiles remote ignored a node that did not take upstream"; fi
+[[ "$(cat "$fake/etc/node.toml")" == "$on_cfg" ]] || fail "tiles: no rollback: $(cat "$fake/etc/node.toml")"
+[[ "$(grep -c '^systemctl restart otter-node$' "$fake/actions.log")" == 2 ]] || fail "tiles rollback restarts: $(cat "$fake/actions.log")"
+if out=$(CHECK_FAIL=1 tremote off); then fail "tiles remote ignored a failed check"; fi
+[[ "$(cat "$fake/etc/node.toml")" == "$on_cfg" && ! -e "$fake/etc/node.toml.new" ]] || fail "tiles: failed check changed the config"
+[[ ! -e "$fake/actions.log" ]] || fail "tiles: failed check restarted: $(cat "$fake/actions.log")"
 echo "scripts test: ok"

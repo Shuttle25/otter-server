@@ -19,7 +19,8 @@ func snap(now time.Time) Snapshot {
 			{Label: "de-1", Connected: false, Backlog: -1, LastUpMs: ms - 20*60_000}, // gone for 20 min
 		},
 		DiskFree: 800 << 20, DiskTotal: 20 << 30, DiskLevel: "low", DiskFloor: 1 << 30,
-		PushFailed: 4, TurnOn: true, TurnAllocs: 2, Rejected: map[string]int64{"req_rate": 5}}
+		PushFailed: 4, TurnOn: true, TurnAllocs: 2, Rejected: map[string]int64{"req_rate": 5},
+		TilesServed: 70, TilesCacheHits: 50, TilesUpstream: 15, TilesPeer: 5, TilesCacheBytes: 3 << 20}
 }
 
 func TestProblems(t *testing.T) {
@@ -81,7 +82,7 @@ func TestHostilePeerNumbersOnlyChangeItsOwnLine(t *testing.T) {
 func TestLineAndPrometheus(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	s := snap(now)
-	if got := s.Line(); got != "peers=2/3 lag=15m backlog=40 disk=low free=800MiB sessions=3 push=0/4 turn=2 rejected=5" {
+	if got := s.Line(); got != "peers=2/3 lag=15m backlog=40 disk=low free=800MiB sessions=3 push=0/4 turn=2 rejected=5 tiles=70/50" {
 		t.Fatalf("line: %s", got)
 	}
 	var b bytes.Buffer
@@ -89,7 +90,9 @@ func TestLineAndPrometheus(t *testing.T) {
 	for _, want := range []string{`otter_peer_backlog_records{peer="ru-1"} 40`, `otter_peer_lag_seconds{peer="ru-1"} 900`,
 		`otter_peer_connected{peer="de-1"} 0`, "otter_disk_free_bytes 838860800", "otter_disk_low 1",
 		"otter_push_failed_total 4", "otter_turn_allocations 2", `otter_rejected_total{kind="req_rate"} 5`,
-		"# TYPE otter_push_failed_total counter", `otter_build_info{version="0.10.1"} 1`} {
+		"# TYPE otter_push_failed_total counter", `otter_build_info{version="0.10.1"} 1`,
+		"otter_tiles_served_total 70", "otter_tiles_cache_hits_total 50", "otter_tiles_upstream_total 15",
+		"otter_tiles_peer_total 5", "otter_tiles_cache_bytes 3145728", "# TYPE otter_tiles_served_total counter"} {
 		if !strings.Contains(b.String(), want) {
 			t.Fatalf("missing %q in:\n%s", want, b.String())
 		}

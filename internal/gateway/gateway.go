@@ -165,7 +165,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rand.Read(nonce)
 	s := &session{g: g, conn: c, out: make(chan *pb.Frame, 64), wake: make(chan struct{}, 1), nonce: nonce, ctx: ctx, cancel: cancel,
 		source:  service.SourceOf(r.RemoteAddr),
-		blobSem: make(chan struct{}, 4)}
+		blobSem: make(chan struct{}, 4), tileSem: make(chan struct{}, 4)}
 	if ip := limits.ClientIP(r); !(g.ExemptLoopback && limits.IsLoopback(ip)) {
 		s.ip = ip
 	}
@@ -202,13 +202,24 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if req := f.GetRequest(); req != nil {
-			if req.Method == "blob.get" {
+			// slow methods run off the read loop (handle still applies the limits, login and revocation checks)
+			switch req.Method {
+			case "blob.get": // all slots busy: the loop waits for one
 				select {
 				case s.blobSem <- struct{}{}:
 				case <-ctx.Done():
 					return
 				}
 				go func() { defer func() { <-s.blobSem }(); s.handle(ctx, req) }()
+				continue
+			case "tiles.get": // all slots busy: RETRY_LATER at once, a map view asks for many pieces together (D141)
+				select {
+				case s.tileSem <- struct{}{}:
+					go func() { defer func() { <-s.tileSem }(); s.handle(ctx, req) }()
+				default:
+					s.send(&pb.Frame{Kind: &pb.Frame_Response{Response: &pb.Response{Id: req.Id,
+						Status: pb.Status_STATUS_RETRY_LATER, Error: errTilesBusy.Error()}}})
+				}
 				continue
 			}
 			s.handle(ctx, req)

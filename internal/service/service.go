@@ -77,6 +77,7 @@ type Service struct {
 	Turn        TurnIssuer   // TURN credentials (D77); nil = turn.credentials unavailable
 	Limits      Limits
 	Disk        *DiskGuard // free-space floor (D118); nil = no checks
+	Tiles       *Tiles     // map pieces (M11, D141); nil = tiles.get unavailable
 	// Rejected counts refusals (otter_rejected_total{kind}): the gateway's counter set, shared; nil = not counted.
 	Rejected *limits.Counters
 
@@ -91,6 +92,7 @@ type Service struct {
 	lookupsHour windowCounter  // directory.lookup per account per hour (D137)
 	lookupsDay  windowCounter  // directory.lookup per account per day (D137)
 	callWakes   windowCounter  // call pushes per (sender, recipient device) (D108)
+	tilesMinute windowCounter  // tiles.get per account per minute (D141)
 	pendingMu   [64]sync.Mutex // per-author stripes: the undelivered quota is checked and applied as one step (D117)
 }
 

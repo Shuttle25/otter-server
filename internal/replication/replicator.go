@@ -33,6 +33,11 @@ type Replicator struct {
 	tln    atomic.Pointer[tunnelListener] // restore tunnel streams end here (D114); nil: tunnels refused
 	tlim   tunnelLimits                   // phones relayed by this node (D114)
 
+	// Tiles answers peers' map piece requests (M11, D141); nil: every request is "missing". Set before Run.
+	Tiles      TileSource
+	lastTile   lastPeers   // key nil → the peer that last sent a good piece
+	silentTile silentPeers // peers that recently let a piece request time out
+
 	mu      sync.Mutex
 	backoff map[string]time.Duration
 	nextTry map[string]time.Time
@@ -190,6 +195,7 @@ func (r *Replicator) runSession(c *websocket.Conn, peer, dialer []byte, ep *pb.E
 		return
 	}
 	defer r.reg.remove(s)
+	r.silentTile.clear(peer) // a fresh session: the peer may answer pieces again (a short outage must not cost 10 min)
 	r.noteUp(peer)
 	defer r.noteUp(peer) // "last up" = when the session ended
 	r.log.Info("peer session up", "peer", fmt.Sprintf("%x", peer), "dialer", fmt.Sprintf("%x", dialer))

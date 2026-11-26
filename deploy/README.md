@@ -236,6 +236,11 @@ otherwise it prints those commands. A TURN failure in `upgrade-all.sh` does not 
 Each closed allocation logs `turn allocation closed` with avg/peak kbit/s per direction:
 `journalctl -u otter-node -o cat | grep '"turn allocation closed"'`.
 
+Map pieces (M11): new 0.13.0+ bundles carry a commented `[tiles]` section. On foreign nodes run
+`deploy/tiles-upstream.sh <label> on` (`off` removes the line): it checks the new `node.toml`, restarts, confirms
+`"msg":"tiles on"` with the expected `"upstream"` in the log, and restores `node.toml.pre-tiles` otherwise. The node in
+Russia stays off and asks its peers. `status.sh` shows `tiles=served/hits`.
+
 **Cloud firewall.** If the provider has one (Hetzner, …), open UDP 3478, TCP 3478, TCP 5349 and UDP 49160–49200 to
 the node there yourself; the scripts only remind you.
 

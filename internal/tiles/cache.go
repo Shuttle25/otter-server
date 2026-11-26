@@ -44,15 +44,26 @@ func OpenCache(dir string, capBytes int64) (*Cache, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("tiles: cache dir: %w", err)
 	}
+	// WalkDir does not follow a symlinked root; resolve it so a restart finds the pieces again.
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, fmt.Errorf("tiles: cache dir: %w", err)
+	}
 	c := &Cache{dir: dir, cap: capBytes, lru: list.New(), idx: map[key]*list.Element{}}
 	type found struct {
 		e     entry
 		mtime time.Time
 	}
 	var all []found
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			if p == dir {
+				return err
+			}
+			if d != nil && d.IsDir() {
+				return fs.SkipDir // one unreadable subdirectory must not stop the node
+			}
+			return nil
 		}
 		if d.IsDir() || !d.Type().IsRegular() {
 			return nil // symlinks and other non-regular files are never served

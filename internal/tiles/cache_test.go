@@ -162,6 +162,56 @@ func TestCacheReopenIgnoresStrangers(t *testing.T) {
 	}
 }
 
+func TestCacheThroughSymlinkedDir(t *testing.T) {
+	base := t.TempDir()
+	real := filepath.Join(base, "real")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	c, err := OpenCache(link, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Put(5, 3, 4, piece(123))
+	_ = c.Put(5, 3, 5, piece(77))
+	c2, err := OpenCache(link, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c2.Bytes() != c.Bytes() || c2.Bytes() != 200 {
+		t.Fatalf("reopened through symlink: %d bytes, want %d", c2.Bytes(), c.Bytes())
+	}
+	if _, ok := c2.Get(5, 3, 4); !ok {
+		t.Fatal("piece lost through symlink")
+	}
+}
+
+func TestCacheOpenSkipsUnreadableDir(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	dir := t.TempDir()
+	c, _ := OpenCache(dir, 1<<20)
+	_ = c.Put(3, 1, 1, piece(10))
+	_ = c.Put(3, 2, 1, piece(20))
+	bad := filepath.Join(dir, "3", "2")
+	if err := os.Chmod(bad, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(bad, 0o700)
+	c2, err := OpenCache(dir, 1<<20)
+	if err != nil {
+		t.Fatalf("one unreadable subdirectory stopped the open: %v", err)
+	}
+	if _, ok := c2.Get(3, 1, 1); !ok || c2.Bytes() != 10 {
+		t.Fatalf("readable piece lost: %d bytes", c2.Bytes())
+	}
+}
+
 func TestCacheRefusesBadPieces(t *testing.T) {
 	c, _ := OpenCache(t.TempDir(), 1<<20)
 	for _, bad := range [][]byte{nil, make([]byte, MaxPiece+1), {0x1f, 0x8b, 0, 0}} {

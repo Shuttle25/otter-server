@@ -163,7 +163,7 @@ func (c *Cache) Get(z, x, y uint32) ([]byte, bool) {
 // pieces until the cache fits its cap.
 func (c *Cache) Put(z, x, y uint32, data []byte) error {
 	if !Valid(z, x, y) {
-		return fmt.Errorf("%w: %d/%d/%d", ErrBadCoord, z, x, y)
+		return ErrBadCoord
 	}
 	if err := Check(data); err != nil {
 		return err

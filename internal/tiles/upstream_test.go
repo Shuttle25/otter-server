@@ -300,3 +300,154 @@ func TestUpstreamWaiterContextCancel(t *testing.T) {
 		t.Fatalf("leader: %v", err)
 	}
 }
+
+// Error texts get logged; z14 coordinates pin a user's area, so neither they nor the piece URL may appear.
+func TestUpstreamErrorsHideCoordinates(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("mode") {
+		case "slow":
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		case "redirect":
+			http.Redirect(w, r, "http://127.0.0.1:1"+r.URL.Path, http.StatusFound)
+		default:
+			w.WriteHeader(http.StatusBadGateway)
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	hc := srv.Client()
+	hc.Timeout = 100 * time.Millisecond
+	leaks := func(name string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("%s: no error", name)
+		}
+		for _, s := range []string{"/14/", "9000", "5000", "/p/", "mode="} {
+			if strings.Contains(err.Error(), s) {
+				t.Errorf("%s: error %q contains %q", name, err, s)
+			}
+		}
+	}
+	ctx := context.Background()
+	_, err := NewUpstream(srv.URL+"/p/{z}/{x}/{y}.pbf?mode=status", hc).Fetch(ctx, 14, 9000, 5000)
+	leaks("status", err)
+	_, err = NewUpstream(srv.URL+"/p/{z}/{x}/{y}.pbf?mode=slow", hc).Fetch(ctx, 14, 9000, 5000)
+	leaks("timeout", err)
+	_, err = NewUpstream(srv.URL+"/p/{z}/{x}/{y}.pbf?mode=redirect", hc).Fetch(ctx, 14, 9000, 5000)
+	leaks("redirect", err)
+	_, err = NewUpstream(srv.URL+"/p/{z}/{x}/{y}.pbf", hc).Fetch(ctx, 15, 9000, 5000)
+	leaks("bad coord", err)
+
+	dead := httptest.NewTLSServer(http.NotFoundHandler())
+	deadURL, deadClient := dead.URL, dead.Client()
+	dead.Close()
+	_, err = NewUpstream(deadURL+"/p/{z}/{x}/{y}.pbf", deadClient).Fetch(ctx, 14, 9000, 5000)
+	leaks("network", err)
+
+	// a ctx deadline stays recognisable after the URL is stripped
+	slow := NewUpstream(srv.URL+"/p/{z}/{x}/{y}.pbf?mode=slow", srv.Client())
+	dctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if _, err := slow.Fetch(dctx, 14, 9000, 5000); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("deadline: %v", err)
+	}
+	if _, err := slow.Fetch(dctx, 14, 9001, 5000); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("done ctx: %v", err)
+	}
+}
+
+func TestUpstreamStripURLKeepsDeadline(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	u := NewUpstream(srv.URL+"/{z}/{x}/{y}", srv.Client())
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	// the shared fetch has its own 15 s budget; check the leader's error through fetch directly
+	_, err := u.fetch(ctx, key{14, 1, 1})
+	if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "/14/") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestUpstreamDoneContextTakesNoToken(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Write([]byte{0x1a})
+	}))
+	defer srv.Close()
+	u := NewUpstream(srv.URL+"/{z}/{x}/{y}", srv.Client())
+	now := time.Unix(1_000_000, 0)
+	u.now = func() time.Time { return now }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for i := uint32(0); i < 40; i++ {
+		if _, err := u.Fetch(ctx, 14, i, 0); !errors.Is(err, context.Canceled) {
+			t.Fatalf("done ctx: %v", err)
+		}
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("hits %d", hits.Load())
+	}
+	if _, err := u.Fetch(context.Background(), 14, 0, 0); err != nil {
+		t.Fatalf("bucket drained by cancelled calls: %v", err)
+	}
+}
+
+func TestUpstreamCapsFetchesInFlight(t *testing.T) {
+	release := make(chan struct{})
+	var started atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started.Add(1)
+		<-release
+		w.Write([]byte{0x1a})
+	}))
+	defer srv.Close()
+	u := NewUpstream(srv.URL+"/{z}/{x}/{y}", srv.Client())
+	now := time.Unix(1_000_000, 0)
+	u.now = func() time.Time { return now }
+	u.bucket = tokenBucket{tokens: 1000, last: now} // rate is not what is tested here
+	var wg sync.WaitGroup
+	for i := uint32(0); i < maxInFlight; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := u.Fetch(context.Background(), 14, i, 0); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		u.mu.Lock()
+		n := len(u.flight)
+		u.mu.Unlock()
+		if n == maxInFlight {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d in flight", n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := u.Fetch(context.Background(), 14, 999, 0); !errors.Is(err, ErrBusy) {
+		t.Fatalf("over cap: %v", err)
+	}
+	// joining a piece already in flight is still allowed
+	joined := make(chan error, 1)
+	go func() { _, err := u.Fetch(context.Background(), 14, 0, 0); joined <- err }()
+	close(release)
+	wg.Wait()
+	if err := <-joined; err != nil {
+		t.Fatalf("join: %v", err)
+	}
+	if started.Load() != maxInFlight {
+		t.Fatalf("upstream requests %d", started.Load())
+	}
+}

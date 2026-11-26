@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,8 @@ const (
 	ratePerSec     = 20
 	rateBurst      = 20
 	maxRedirects   = 5
+	maxInFlight    = 32 // distinct pieces being fetched at once; bounds memory against a slow upstream
+	drainMax       = 4 << 10
 )
 
 // Upstream fetches map pieces over HTTPS from a TileJSON URL (resolved to tiles[0]) or a {z}/{x}/{y} URL template.
@@ -95,17 +98,22 @@ func NewUpstream(src string, hc *http.Client) *Upstream {
 }
 
 // Fetch returns the checked piece z/x/y. ErrMissing: upstream has no such piece; ErrBusy: the node's upstream
-// rate is used up (nothing was sent); ErrBadPiece: upstream sent something unusable. A caller whose ctx ends
-// stops waiting; the shared request carries on for the other callers.
+// rate is used up or maxInFlight pieces are already being fetched (nothing was sent); ErrBadPiece: upstream sent
+// something unusable. A caller whose ctx ends stops waiting; the shared request carries on for the other callers.
+// The returned slice is shared by all callers that waited for the same piece and must not be modified.
+// Error texts never contain the coordinates or the piece URL (z14 pins a user's area; errors get logged).
 func (u *Upstream) Fetch(ctx context.Context, z, x, y uint32) ([]byte, error) {
 	if !Valid(z, x, y) {
-		return nil, fmt.Errorf("%w: %d/%d/%d", ErrBadCoord, z, x, y)
+		return nil, ErrBadCoord
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	k := key{z, x, y}
 	u.mu.Lock()
 	c, ok := u.flight[k]
 	if !ok {
-		if !u.bucket.take(u.now()) {
+		if len(u.flight) >= maxInFlight || !u.bucket.take(u.now()) {
 			u.mu.Unlock()
 			return nil, ErrBusy
 		}
@@ -137,20 +145,20 @@ func (u *Upstream) fetch(ctx context.Context, k key) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	url := strings.NewReplacer(
+	target := strings.NewReplacer(
 		"{z}", strconv.FormatUint(uint64(k.z), 10),
 		"{x}", strconv.FormatUint(uint64(k.x), 10),
 		"{y}", strconv.FormatUint(uint64(k.y), 10),
 	).Replace(tmpl)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, fmt.Errorf("tiles: upstream request: %w", err)
+		return nil, errors.New("tiles: upstream request: bad template")
 	}
 	resp, err := u.hc.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("tiles: upstream: %w", err)
+		return nil, fmt.Errorf("tiles: upstream: %w", stripURL(err))
 	}
-	defer resp.Body.Close()
+	defer closeBody(resp)
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotFound, http.StatusNoContent:
@@ -161,7 +169,7 @@ func (u *Upstream) fetch(ctx context.Context, k key) ([]byte, error) {
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxPiece+1))
 	if err != nil {
-		return nil, fmt.Errorf("tiles: upstream read: %w", err)
+		return nil, fmt.Errorf("tiles: upstream read: %w", stripURL(err))
 	}
 	if err := Check(data); err != nil {
 		return nil, err
@@ -170,6 +178,22 @@ func (u *Upstream) fetch(ctx context.Context, k key) ([]byte, error) {
 	u.misses = 0
 	u.mu.Unlock()
 	return data, nil
+}
+
+// stripURL drops the request URL that *url.Error carries (it holds the piece coordinates); the inner error stays,
+// so errors.Is(err, context.DeadlineExceeded) etc. keep working.
+func stripURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
+}
+
+// closeBody drains a little of the body so the connection can be reused, then closes it.
+func closeBody(resp *http.Response) {
+	io.Copy(io.Discard, io.LimitReader(resp.Body, drainMax))
+	resp.Body.Close()
 }
 
 // miss counts a 404/204; a burst of them makes a TileJSON source re-resolve on the next fetch (the template
@@ -236,13 +260,13 @@ func (u *Upstream) resolve(ctx context.Context) (string, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.src, nil)
 	if err != nil {
-		return "", fmt.Errorf("tiles: tilejson request: %w", err)
+		return "", errors.New("tiles: tilejson request: bad url")
 	}
 	resp, err := u.hc.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("tiles: tilejson: %w", err)
+		return "", fmt.Errorf("tiles: tilejson: %w", stripURL(err))
 	}
-	defer resp.Body.Close()
+	defer closeBody(resp)
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("tiles: tilejson status %d", resp.StatusCode)
 	}
@@ -251,7 +275,7 @@ func (u *Upstream) resolve(ctx context.Context) (string, error) {
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, tileJSONMax+1))
 	if err != nil {
-		return "", fmt.Errorf("tiles: tilejson read: %w", err)
+		return "", fmt.Errorf("tiles: tilejson read: %w", stripURL(err))
 	}
 	if len(body) > tileJSONMax {
 		return "", errors.New("tiles: tilejson too large")

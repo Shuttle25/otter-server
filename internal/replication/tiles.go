@@ -59,8 +59,9 @@ func (s *session) serveTile(g *pb.PeerTileGet) {
 	go func() {
 		defer func() { <-s.serveSem }()
 		defer func() {
-			if p := recover(); p != nil { // one bad request must never stop the node (D83)
-				s.r.log.Error("serving a map piece panicked", "peer", hex.EncodeToString(s.peer), "panic", p)
+			// one bad request must never stop the node (D83); the panic value may carry coordinates: never logged
+			if recover() != nil {
+				s.r.log.Error("serving a map piece panicked", "peer", hex.EncodeToString(s.peer))
 				s.send(tileFrame(g.Req, nil))
 			}
 		}()

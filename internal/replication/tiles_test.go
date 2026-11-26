@@ -245,6 +245,7 @@ func TestPeerTileNextPeerAfterHostile(t *testing.T) {
 	go answer(bad, make([]byte, tiles.MaxPiece+1))
 	go answer(good, []byte{0x1a, 5})
 	for i := 0; i < 3; i++ {
+		a.repl.lastTile.set(nil, m.nodes[1].id) // the hostile peer is always asked first
 		d, err := a.repl.FetchTile(ctx, 4, 2, 3)
 		if err != nil || !bytes.Equal(d, []byte{0x1a, 5}) {
 			t.Fatalf("try %d: %v %v", i, d, err)

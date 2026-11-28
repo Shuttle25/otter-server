@@ -88,7 +88,7 @@ func (x GroupEvent_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use GroupEvent_Type.Descriptor instead.
 func (GroupEvent_Type) EnumDescriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{10, 0}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{11, 0}
 }
 
 type ReceiptMessage_Type int32
@@ -134,7 +134,7 @@ func (x ReceiptMessage_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ReceiptMessage_Type.Descriptor instead.
 func (ReceiptMessage_Type) EnumDescriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{11, 0}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{12, 0}
 }
 
 type CallHangup_Reason int32
@@ -189,7 +189,7 @@ func (x CallHangup_Reason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CallHangup_Reason.Descriptor instead.
 func (CallHangup_Reason) EnumDescriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{18, 0}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{19, 0}
 }
 
 type Content struct {
@@ -369,6 +369,7 @@ type DataMessage struct {
 	Group         *GroupContext          `protobuf:"bytes,3,opt,name=group,proto3" json:"group,omitempty"`             // set for group messages (sent as SENDER_KEY envelopes)
 	Attachments   []*Attachment          `protobuf:"bytes,4,rep,name=attachments,proto3" json:"attachments,omitempty"` // V1 sends at most one photo (D47); text is its caption
 	Location      *Location              `protobuf:"bytes,5,opt,name=location,proto3" json:"location,omitempty"`       // M11 (D140): a pin, or the start of a live share; text carries a fallback
+	File          *FileShare             `protobuf:"bytes,6,opt,name=file,proto3" json:"file,omitempty"`               // M13 (D147): a file of 1-11 blob parts; text carries a fallback for older apps
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -434,6 +435,13 @@ func (x *DataMessage) GetAttachments() []*Attachment {
 func (x *DataMessage) GetLocation() *Location {
 	if x != nil {
 		return x.Location
+	}
+	return nil
+}
+
+func (x *DataMessage) GetFile() *FileShare {
+	if x != nil {
+		return x.File
 	}
 	return nil
 }
@@ -507,6 +515,116 @@ func (x *Location) GetLivePeriodS() uint32 {
 	return 0
 }
 
+// M13 (D147). The receiver re-checks everything: parts == ceil(size / 99 MiB), exact part ciphertext sizes,
+// sanitized name; mime is a hint only (icons and warnings come from the sanitized extension).
+type FileShare struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Mime          string                 `protobuf:"bytes,2,opt,name=mime,proto3" json:"mime,omitempty"`
+	Size          uint64                 `protobuf:"varint,3,opt,name=size,proto3" json:"size,omitempty"`          // plaintext bytes, 1 .. 1073741824
+	Parts         []*Attachment          `protobuf:"bytes,4,rep,name=parts,proto3" json:"parts,omitempty"`         // in order; part i holds plaintext [i*99 MiB, min(size, (i+1)*99 MiB))
+	Thumbnail     []byte                 `protobuf:"bytes,5,opt,name=thumbnail,proto3" json:"thumbnail,omitempty"` // images only: JPEG, long edge 64 px, <= 4 KiB
+	Width         uint32                 `protobuf:"varint,6,opt,name=width,proto3" json:"width,omitempty"`
+	Height        uint32                 `protobuf:"varint,7,opt,name=height,proto3" json:"height,omitempty"`
+	Caption       string                 `protobuf:"bytes,8,opt,name=caption,proto3" json:"caption,omitempty"`
+	OriginalPhoto bool                   `protobuf:"varint,9,opt,name=original_photo,json=originalPhoto,proto3" json:"original_photo,omitempty"` // sent with «Без сжатия»
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileShare) Reset() {
+	*x = FileShare{}
+	mi := &file_otter_v1_content_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileShare) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileShare) ProtoMessage() {}
+
+func (x *FileShare) ProtoReflect() protoreflect.Message {
+	mi := &file_otter_v1_content_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileShare.ProtoReflect.Descriptor instead.
+func (*FileShare) Descriptor() ([]byte, []int) {
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *FileShare) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *FileShare) GetMime() string {
+	if x != nil {
+		return x.Mime
+	}
+	return ""
+}
+
+func (x *FileShare) GetSize() uint64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *FileShare) GetParts() []*Attachment {
+	if x != nil {
+		return x.Parts
+	}
+	return nil
+}
+
+func (x *FileShare) GetThumbnail() []byte {
+	if x != nil {
+		return x.Thumbnail
+	}
+	return nil
+}
+
+func (x *FileShare) GetWidth() uint32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *FileShare) GetHeight() uint32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *FileShare) GetCaption() string {
+	if x != nil {
+		return x.Caption
+	}
+	return ""
+}
+
+func (x *FileShare) GetOriginalPhoto() bool {
+	if x != nil {
+		return x.OriginalPhoto
+	}
+	return false
+}
+
 // M11 (D140): a position update of a live share. Never urgent, no receipts, never shown as a message.
 type LocationUpdate struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -525,7 +643,7 @@ type LocationUpdate struct {
 
 func (x *LocationUpdate) Reset() {
 	*x = LocationUpdate{}
-	mi := &file_otter_v1_content_proto_msgTypes[3]
+	mi := &file_otter_v1_content_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -537,7 +655,7 @@ func (x *LocationUpdate) String() string {
 func (*LocationUpdate) ProtoMessage() {}
 
 func (x *LocationUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[3]
+	mi := &file_otter_v1_content_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -550,7 +668,7 @@ func (x *LocationUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocationUpdate.ProtoReflect.Descriptor instead.
 func (*LocationUpdate) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{3}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *LocationUpdate) GetMessageId() []byte {
@@ -633,7 +751,7 @@ type Attachment struct {
 
 func (x *Attachment) Reset() {
 	*x = Attachment{}
-	mi := &file_otter_v1_content_proto_msgTypes[4]
+	mi := &file_otter_v1_content_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -645,7 +763,7 @@ func (x *Attachment) String() string {
 func (*Attachment) ProtoMessage() {}
 
 func (x *Attachment) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[4]
+	mi := &file_otter_v1_content_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -658,7 +776,7 @@ func (x *Attachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Attachment.ProtoReflect.Descriptor instead.
 func (*Attachment) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{4}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Attachment) GetBlobKey() []byte {
@@ -726,7 +844,7 @@ type GroupContext struct {
 
 func (x *GroupContext) Reset() {
 	*x = GroupContext{}
-	mi := &file_otter_v1_content_proto_msgTypes[5]
+	mi := &file_otter_v1_content_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -738,7 +856,7 @@ func (x *GroupContext) String() string {
 func (*GroupContext) ProtoMessage() {}
 
 func (x *GroupContext) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[5]
+	mi := &file_otter_v1_content_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -751,7 +869,7 @@ func (x *GroupContext) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupContext.ProtoReflect.Descriptor instead.
 func (*GroupContext) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{5}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GroupContext) GetGroupId() []byte {
@@ -778,7 +896,7 @@ type GroupState struct {
 
 func (x *GroupState) Reset() {
 	*x = GroupState{}
-	mi := &file_otter_v1_content_proto_msgTypes[6]
+	mi := &file_otter_v1_content_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -790,7 +908,7 @@ func (x *GroupState) String() string {
 func (*GroupState) ProtoMessage() {}
 
 func (x *GroupState) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[6]
+	mi := &file_otter_v1_content_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -803,7 +921,7 @@ func (x *GroupState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupState.ProtoReflect.Descriptor instead.
 func (*GroupState) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{6}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GroupState) GetGroupId() []byte {
@@ -874,7 +992,7 @@ type SignedGroupState struct {
 
 func (x *SignedGroupState) Reset() {
 	*x = SignedGroupState{}
-	mi := &file_otter_v1_content_proto_msgTypes[7]
+	mi := &file_otter_v1_content_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -886,7 +1004,7 @@ func (x *SignedGroupState) String() string {
 func (*SignedGroupState) ProtoMessage() {}
 
 func (x *SignedGroupState) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[7]
+	mi := &file_otter_v1_content_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -899,7 +1017,7 @@ func (x *SignedGroupState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignedGroupState.ProtoReflect.Descriptor instead.
 func (*SignedGroupState) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{7}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SignedGroupState) GetState() []byte {
@@ -932,7 +1050,7 @@ type GroupUpdate struct {
 
 func (x *GroupUpdate) Reset() {
 	*x = GroupUpdate{}
-	mi := &file_otter_v1_content_proto_msgTypes[8]
+	mi := &file_otter_v1_content_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -944,7 +1062,7 @@ func (x *GroupUpdate) String() string {
 func (*GroupUpdate) ProtoMessage() {}
 
 func (x *GroupUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[8]
+	mi := &file_otter_v1_content_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -957,7 +1075,7 @@ func (x *GroupUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupUpdate.ProtoReflect.Descriptor instead.
 func (*GroupUpdate) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{8}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GroupUpdate) GetState() *SignedGroupState {
@@ -979,7 +1097,7 @@ type SenderKeyDistribution struct {
 
 func (x *SenderKeyDistribution) Reset() {
 	*x = SenderKeyDistribution{}
-	mi := &file_otter_v1_content_proto_msgTypes[9]
+	mi := &file_otter_v1_content_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -991,7 +1109,7 @@ func (x *SenderKeyDistribution) String() string {
 func (*SenderKeyDistribution) ProtoMessage() {}
 
 func (x *SenderKeyDistribution) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[9]
+	mi := &file_otter_v1_content_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1004,7 +1122,7 @@ func (x *SenderKeyDistribution) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SenderKeyDistribution.ProtoReflect.Descriptor instead.
 func (*SenderKeyDistribution) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{9}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SenderKeyDistribution) GetGroupId() []byte {
@@ -1041,7 +1159,7 @@ type GroupEvent struct {
 
 func (x *GroupEvent) Reset() {
 	*x = GroupEvent{}
-	mi := &file_otter_v1_content_proto_msgTypes[10]
+	mi := &file_otter_v1_content_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1053,7 +1171,7 @@ func (x *GroupEvent) String() string {
 func (*GroupEvent) ProtoMessage() {}
 
 func (x *GroupEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[10]
+	mi := &file_otter_v1_content_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1066,7 +1184,7 @@ func (x *GroupEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupEvent.ProtoReflect.Descriptor instead.
 func (*GroupEvent) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{10}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GroupEvent) GetType() GroupEvent_Type {
@@ -1107,7 +1225,7 @@ type ReceiptMessage struct {
 
 func (x *ReceiptMessage) Reset() {
 	*x = ReceiptMessage{}
-	mi := &file_otter_v1_content_proto_msgTypes[11]
+	mi := &file_otter_v1_content_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1119,7 +1237,7 @@ func (x *ReceiptMessage) String() string {
 func (*ReceiptMessage) ProtoMessage() {}
 
 func (x *ReceiptMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[11]
+	mi := &file_otter_v1_content_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1132,7 +1250,7 @@ func (x *ReceiptMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReceiptMessage.ProtoReflect.Descriptor instead.
 func (*ReceiptMessage) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{11}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ReceiptMessage) GetType() ReceiptMessage_Type {
@@ -1158,7 +1276,7 @@ type SessionReset struct {
 
 func (x *SessionReset) Reset() {
 	*x = SessionReset{}
-	mi := &file_otter_v1_content_proto_msgTypes[12]
+	mi := &file_otter_v1_content_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1170,7 +1288,7 @@ func (x *SessionReset) String() string {
 func (*SessionReset) ProtoMessage() {}
 
 func (x *SessionReset) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[12]
+	mi := &file_otter_v1_content_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1183,7 +1301,7 @@ func (x *SessionReset) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionReset.ProtoReflect.Descriptor instead.
 func (*SessionReset) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{12}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{13}
 }
 
 // 1:1 call signaling (D78). Sent as an ordinary Signal-encrypted 1:1 envelope, urgent, record expiry created + 2 min.
@@ -1205,7 +1323,7 @@ type CallMessage struct {
 
 func (x *CallMessage) Reset() {
 	*x = CallMessage{}
-	mi := &file_otter_v1_content_proto_msgTypes[13]
+	mi := &file_otter_v1_content_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1217,7 +1335,7 @@ func (x *CallMessage) String() string {
 func (*CallMessage) ProtoMessage() {}
 
 func (x *CallMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[13]
+	mi := &file_otter_v1_content_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1230,7 +1348,7 @@ func (x *CallMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallMessage.ProtoReflect.Descriptor instead.
 func (*CallMessage) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{13}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CallMessage) GetCallId() []byte {
@@ -1338,7 +1456,7 @@ type CallOffer struct {
 
 func (x *CallOffer) Reset() {
 	*x = CallOffer{}
-	mi := &file_otter_v1_content_proto_msgTypes[14]
+	mi := &file_otter_v1_content_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1350,7 +1468,7 @@ func (x *CallOffer) String() string {
 func (*CallOffer) ProtoMessage() {}
 
 func (x *CallOffer) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[14]
+	mi := &file_otter_v1_content_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1363,7 +1481,7 @@ func (x *CallOffer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallOffer.ProtoReflect.Descriptor instead.
 func (*CallOffer) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{14}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CallOffer) GetSdp() string {
@@ -1404,7 +1522,7 @@ type CallAnswer struct {
 
 func (x *CallAnswer) Reset() {
 	*x = CallAnswer{}
-	mi := &file_otter_v1_content_proto_msgTypes[15]
+	mi := &file_otter_v1_content_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1416,7 +1534,7 @@ func (x *CallAnswer) String() string {
 func (*CallAnswer) ProtoMessage() {}
 
 func (x *CallAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[15]
+	mi := &file_otter_v1_content_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1429,7 +1547,7 @@ func (x *CallAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallAnswer.ProtoReflect.Descriptor instead.
 func (*CallAnswer) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{15}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CallAnswer) GetSdp() string {
@@ -1457,7 +1575,7 @@ type IceCandidate struct {
 
 func (x *IceCandidate) Reset() {
 	*x = IceCandidate{}
-	mi := &file_otter_v1_content_proto_msgTypes[16]
+	mi := &file_otter_v1_content_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1469,7 +1587,7 @@ func (x *IceCandidate) String() string {
 func (*IceCandidate) ProtoMessage() {}
 
 func (x *IceCandidate) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[16]
+	mi := &file_otter_v1_content_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1482,7 +1600,7 @@ func (x *IceCandidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IceCandidate.ProtoReflect.Descriptor instead.
 func (*IceCandidate) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{16}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *IceCandidate) GetSdpMid() string {
@@ -1515,7 +1633,7 @@ type IceCandidates struct {
 
 func (x *IceCandidates) Reset() {
 	*x = IceCandidates{}
-	mi := &file_otter_v1_content_proto_msgTypes[17]
+	mi := &file_otter_v1_content_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1527,7 +1645,7 @@ func (x *IceCandidates) String() string {
 func (*IceCandidates) ProtoMessage() {}
 
 func (x *IceCandidates) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[17]
+	mi := &file_otter_v1_content_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1540,7 +1658,7 @@ func (x *IceCandidates) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IceCandidates.ProtoReflect.Descriptor instead.
 func (*IceCandidates) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{17}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *IceCandidates) GetCandidates() []*IceCandidate {
@@ -1559,7 +1677,7 @@ type CallHangup struct {
 
 func (x *CallHangup) Reset() {
 	*x = CallHangup{}
-	mi := &file_otter_v1_content_proto_msgTypes[18]
+	mi := &file_otter_v1_content_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1571,7 +1689,7 @@ func (x *CallHangup) String() string {
 func (*CallHangup) ProtoMessage() {}
 
 func (x *CallHangup) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[18]
+	mi := &file_otter_v1_content_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1584,7 +1702,7 @@ func (x *CallHangup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallHangup.ProtoReflect.Descriptor instead.
 func (*CallHangup) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{18}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CallHangup) GetReason() CallHangup_Reason {
@@ -1606,7 +1724,7 @@ type CallMedia struct {
 
 func (x *CallMedia) Reset() {
 	*x = CallMedia{}
-	mi := &file_otter_v1_content_proto_msgTypes[19]
+	mi := &file_otter_v1_content_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1618,7 +1736,7 @@ func (x *CallMedia) String() string {
 func (*CallMedia) ProtoMessage() {}
 
 func (x *CallMedia) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_content_proto_msgTypes[19]
+	mi := &file_otter_v1_content_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1631,7 +1749,7 @@ func (x *CallMedia) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallMedia.ProtoReflect.Descriptor instead.
 func (*CallMedia) Descriptor() ([]byte, []int) {
-	return file_otter_v1_content_proto_rawDescGZIP(), []int{19}
+	return file_otter_v1_content_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *CallMedia) GetCameraOn() bool {
@@ -1664,20 +1782,31 @@ const file_otter_v1_content_proto_rawDesc = "" +
 	"\x0flocation_update\x18\a \x01(\v2\x18.otter.v1.LocationUpdateH\x00R\x0elocationUpdate\x12\x17\n" +
 	"\asent_ms\x18\n" +
 	" \x01(\x03R\x06sentMsB\x06\n" +
-	"\x04body\"\xd6\x01\n" +
+	"\x04body\"\xff\x01\n" +
 	"\vDataMessage\x12\x1d\n" +
 	"\n" +
 	"message_id\x18\x01 \x01(\fR\tmessageId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12,\n" +
 	"\x05group\x18\x03 \x01(\v2\x16.otter.v1.GroupContextR\x05group\x126\n" +
 	"\vattachments\x18\x04 \x03(\v2\x14.otter.v1.AttachmentR\vattachments\x12.\n" +
-	"\blocation\x18\x05 \x01(\v2\x12.otter.v1.LocationR\blocation\"{\n" +
+	"\blocation\x18\x05 \x01(\v2\x12.otter.v1.LocationR\blocation\x12'\n" +
+	"\x04file\x18\x06 \x01(\v2\x13.otter.v1.FileShareR\x04file\"{\n" +
 	"\bLocation\x12\x15\n" +
 	"\x06lat_e7\x18\x01 \x01(\x11R\x05latE7\x12\x15\n" +
 	"\x06lon_e7\x18\x02 \x01(\x11R\x05lonE7\x12\x1d\n" +
 	"\n" +
 	"accuracy_m\x18\x03 \x01(\rR\taccuracyM\x12\"\n" +
-	"\rlive_period_s\x18\x04 \x01(\rR\vlivePeriodS\"\x99\x02\n" +
+	"\rlive_period_s\x18\x04 \x01(\rR\vlivePeriodS\"\x80\x02\n" +
+	"\tFileShare\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04mime\x18\x02 \x01(\tR\x04mime\x12\x12\n" +
+	"\x04size\x18\x03 \x01(\x04R\x04size\x12*\n" +
+	"\x05parts\x18\x04 \x03(\v2\x14.otter.v1.AttachmentR\x05parts\x12\x1c\n" +
+	"\tthumbnail\x18\x05 \x01(\fR\tthumbnail\x12\x14\n" +
+	"\x05width\x18\x06 \x01(\rR\x05width\x12\x16\n" +
+	"\x06height\x18\a \x01(\rR\x06height\x12\x18\n" +
+	"\acaption\x18\b \x01(\tR\acaption\x12%\n" +
+	"\x0eoriginal_photo\x18\t \x01(\bR\roriginalPhoto\"\x99\x02\n" +
 	"\x0eLocationUpdate\x12\x1d\n" +
 	"\n" +
 	"message_id\x18\x01 \x01(\fR\tmessageId\x12,\n" +
@@ -1806,7 +1935,7 @@ func file_otter_v1_content_proto_rawDescGZIP() []byte {
 }
 
 var file_otter_v1_content_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_otter_v1_content_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_otter_v1_content_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_otter_v1_content_proto_goTypes = []any{
 	(GroupEvent_Type)(0),          // 0: otter.v1.GroupEvent.Type
 	(ReceiptMessage_Type)(0),      // 1: otter.v1.ReceiptMessage.Type
@@ -1814,51 +1943,54 @@ var file_otter_v1_content_proto_goTypes = []any{
 	(*Content)(nil),               // 3: otter.v1.Content
 	(*DataMessage)(nil),           // 4: otter.v1.DataMessage
 	(*Location)(nil),              // 5: otter.v1.Location
-	(*LocationUpdate)(nil),        // 6: otter.v1.LocationUpdate
-	(*Attachment)(nil),            // 7: otter.v1.Attachment
-	(*GroupContext)(nil),          // 8: otter.v1.GroupContext
-	(*GroupState)(nil),            // 9: otter.v1.GroupState
-	(*SignedGroupState)(nil),      // 10: otter.v1.SignedGroupState
-	(*GroupUpdate)(nil),           // 11: otter.v1.GroupUpdate
-	(*SenderKeyDistribution)(nil), // 12: otter.v1.SenderKeyDistribution
-	(*GroupEvent)(nil),            // 13: otter.v1.GroupEvent
-	(*ReceiptMessage)(nil),        // 14: otter.v1.ReceiptMessage
-	(*SessionReset)(nil),          // 15: otter.v1.SessionReset
-	(*CallMessage)(nil),           // 16: otter.v1.CallMessage
-	(*CallOffer)(nil),             // 17: otter.v1.CallOffer
-	(*CallAnswer)(nil),            // 18: otter.v1.CallAnswer
-	(*IceCandidate)(nil),          // 19: otter.v1.IceCandidate
-	(*IceCandidates)(nil),         // 20: otter.v1.IceCandidates
-	(*CallHangup)(nil),            // 21: otter.v1.CallHangup
-	(*CallMedia)(nil),             // 22: otter.v1.CallMedia
+	(*FileShare)(nil),             // 6: otter.v1.FileShare
+	(*LocationUpdate)(nil),        // 7: otter.v1.LocationUpdate
+	(*Attachment)(nil),            // 8: otter.v1.Attachment
+	(*GroupContext)(nil),          // 9: otter.v1.GroupContext
+	(*GroupState)(nil),            // 10: otter.v1.GroupState
+	(*SignedGroupState)(nil),      // 11: otter.v1.SignedGroupState
+	(*GroupUpdate)(nil),           // 12: otter.v1.GroupUpdate
+	(*SenderKeyDistribution)(nil), // 13: otter.v1.SenderKeyDistribution
+	(*GroupEvent)(nil),            // 14: otter.v1.GroupEvent
+	(*ReceiptMessage)(nil),        // 15: otter.v1.ReceiptMessage
+	(*SessionReset)(nil),          // 16: otter.v1.SessionReset
+	(*CallMessage)(nil),           // 17: otter.v1.CallMessage
+	(*CallOffer)(nil),             // 18: otter.v1.CallOffer
+	(*CallAnswer)(nil),            // 19: otter.v1.CallAnswer
+	(*IceCandidate)(nil),          // 20: otter.v1.IceCandidate
+	(*IceCandidates)(nil),         // 21: otter.v1.IceCandidates
+	(*CallHangup)(nil),            // 22: otter.v1.CallHangup
+	(*CallMedia)(nil),             // 23: otter.v1.CallMedia
 }
 var file_otter_v1_content_proto_depIdxs = []int32{
 	4,  // 0: otter.v1.Content.data:type_name -> otter.v1.DataMessage
-	14, // 1: otter.v1.Content.receipt:type_name -> otter.v1.ReceiptMessage
-	11, // 2: otter.v1.Content.group_update:type_name -> otter.v1.GroupUpdate
-	12, // 3: otter.v1.Content.sender_key:type_name -> otter.v1.SenderKeyDistribution
-	15, // 4: otter.v1.Content.session_reset:type_name -> otter.v1.SessionReset
-	16, // 5: otter.v1.Content.call:type_name -> otter.v1.CallMessage
-	6,  // 6: otter.v1.Content.location_update:type_name -> otter.v1.LocationUpdate
-	8,  // 7: otter.v1.DataMessage.group:type_name -> otter.v1.GroupContext
-	7,  // 8: otter.v1.DataMessage.attachments:type_name -> otter.v1.Attachment
+	15, // 1: otter.v1.Content.receipt:type_name -> otter.v1.ReceiptMessage
+	12, // 2: otter.v1.Content.group_update:type_name -> otter.v1.GroupUpdate
+	13, // 3: otter.v1.Content.sender_key:type_name -> otter.v1.SenderKeyDistribution
+	16, // 4: otter.v1.Content.session_reset:type_name -> otter.v1.SessionReset
+	17, // 5: otter.v1.Content.call:type_name -> otter.v1.CallMessage
+	7,  // 6: otter.v1.Content.location_update:type_name -> otter.v1.LocationUpdate
+	9,  // 7: otter.v1.DataMessage.group:type_name -> otter.v1.GroupContext
+	8,  // 8: otter.v1.DataMessage.attachments:type_name -> otter.v1.Attachment
 	5,  // 9: otter.v1.DataMessage.location:type_name -> otter.v1.Location
-	8,  // 10: otter.v1.LocationUpdate.group:type_name -> otter.v1.GroupContext
-	10, // 11: otter.v1.GroupUpdate.state:type_name -> otter.v1.SignedGroupState
-	0,  // 12: otter.v1.GroupEvent.type:type_name -> otter.v1.GroupEvent.Type
-	1,  // 13: otter.v1.ReceiptMessage.type:type_name -> otter.v1.ReceiptMessage.Type
-	17, // 14: otter.v1.CallMessage.offer:type_name -> otter.v1.CallOffer
-	18, // 15: otter.v1.CallMessage.answer:type_name -> otter.v1.CallAnswer
-	20, // 16: otter.v1.CallMessage.candidates:type_name -> otter.v1.IceCandidates
-	21, // 17: otter.v1.CallMessage.hangup:type_name -> otter.v1.CallHangup
-	22, // 18: otter.v1.CallMessage.media:type_name -> otter.v1.CallMedia
-	19, // 19: otter.v1.IceCandidates.candidates:type_name -> otter.v1.IceCandidate
-	2,  // 20: otter.v1.CallHangup.reason:type_name -> otter.v1.CallHangup.Reason
-	21, // [21:21] is the sub-list for method output_type
-	21, // [21:21] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	6,  // 10: otter.v1.DataMessage.file:type_name -> otter.v1.FileShare
+	8,  // 11: otter.v1.FileShare.parts:type_name -> otter.v1.Attachment
+	9,  // 12: otter.v1.LocationUpdate.group:type_name -> otter.v1.GroupContext
+	11, // 13: otter.v1.GroupUpdate.state:type_name -> otter.v1.SignedGroupState
+	0,  // 14: otter.v1.GroupEvent.type:type_name -> otter.v1.GroupEvent.Type
+	1,  // 15: otter.v1.ReceiptMessage.type:type_name -> otter.v1.ReceiptMessage.Type
+	18, // 16: otter.v1.CallMessage.offer:type_name -> otter.v1.CallOffer
+	19, // 17: otter.v1.CallMessage.answer:type_name -> otter.v1.CallAnswer
+	21, // 18: otter.v1.CallMessage.candidates:type_name -> otter.v1.IceCandidates
+	22, // 19: otter.v1.CallMessage.hangup:type_name -> otter.v1.CallHangup
+	23, // 20: otter.v1.CallMessage.media:type_name -> otter.v1.CallMedia
+	20, // 21: otter.v1.IceCandidates.candidates:type_name -> otter.v1.IceCandidate
+	2,  // 22: otter.v1.CallHangup.reason:type_name -> otter.v1.CallHangup.Reason
+	23, // [23:23] is the sub-list for method output_type
+	23, // [23:23] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_otter_v1_content_proto_init() }
@@ -1875,7 +2007,7 @@ func file_otter_v1_content_proto_init() {
 		(*Content_Call)(nil),
 		(*Content_LocationUpdate)(nil),
 	}
-	file_otter_v1_content_proto_msgTypes[13].OneofWrappers = []any{
+	file_otter_v1_content_proto_msgTypes[14].OneofWrappers = []any{
 		(*CallMessage_Offer)(nil),
 		(*CallMessage_Answer)(nil),
 		(*CallMessage_Candidates)(nil),
@@ -1888,7 +2020,7 @@ func file_otter_v1_content_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_otter_v1_content_proto_rawDesc), len(file_otter_v1_content_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   20,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -24,6 +24,7 @@ message DataMessage {
   GroupContext group = 3; // set for group messages (sent as SENDER_KEY envelopes)
   repeated Attachment attachments = 4; // V1 sends at most one photo (D47); text is its caption
   Location location = 5; // M11 (D140): a pin, or the start of a live share; text carries a fallback
+  FileShare file = 6;    // M13 (D147): a file of 1-11 blob parts; text carries a fallback for older apps
 }
 
 // M11 (D140). Degrees x 1e7. live_period_s: 0 = one-time pin; 900, 1800, 3600, 28800; 4294967295 = until stopped.
@@ -32,6 +33,20 @@ message Location {
   sint32 lon_e7 = 2;
   uint32 accuracy_m = 3;
   uint32 live_period_s = 4;
+}
+
+// M13 (D147). The receiver re-checks everything: parts == ceil(size / 99 MiB), exact part ciphertext sizes,
+// sanitized name; mime is a hint only (icons and warnings come from the sanitized extension).
+message FileShare {
+  string name = 1;
+  string mime = 2;
+  uint64 size = 3;                 // plaintext bytes, 1 .. 1073741824
+  repeated Attachment parts = 4;   // in order; part i holds plaintext [i*99 MiB, min(size, (i+1)*99 MiB))
+  bytes thumbnail = 5;             // images only: JPEG, long edge 64 px, <= 4 KiB
+  uint32 width = 6;
+  uint32 height = 7;
+  string caption = 8;
+  bool original_photo = 9;         // sent with «Без сжатия»
 }
 
 // M11 (D140): a position update of a live share. Never urgent, no receipts, never shown as a message.

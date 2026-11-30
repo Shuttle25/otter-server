@@ -38,6 +38,7 @@ type BackupSnapshot struct {
 	PhotoAutoDownload  uint32                 `protobuf:"varint,12,opt,name=photo_auto_download,json=photoAutoDownload,proto3" json:"photo_auto_download,omitempty"`
 	PhotoSaveToGallery bool                   `protobuf:"varint,13,opt,name=photo_save_to_gallery,json=photoSaveToGallery,proto3" json:"photo_save_to_gallery,omitempty"`
 	NewsMuted          bool                   `protobuf:"varint,14,opt,name=news_muted,json=newsMuted,proto3" json:"news_muted,omitempty"` // «Новости Выдры» muted (D146); the news chat itself is not backed up (D67)
+	Pins               []*BackupPin           `protobuf:"bytes,15,rep,name=pins,proto3" json:"pins,omitempty"`                             // D161
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -168,6 +169,13 @@ func (x *BackupSnapshot) GetNewsMuted() bool {
 		return x.NewsMuted
 	}
 	return false
+}
+
+func (x *BackupSnapshot) GetPins() []*BackupPin {
+	if x != nil {
+		return x.Pins
+	}
+	return nil
 }
 
 type BackupContact struct {
@@ -846,11 +854,119 @@ func (x *BackupGroupMember) GetAdmin() bool {
 	return false
 }
 
+type BackupPin struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	ConversationId int64                  `protobuf:"varint,1,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
+	MessageId      []byte                 `protobuf:"bytes,2,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	Author         []byte                 `protobuf:"bytes,3,opt,name=author,proto3" json:"author,omitempty"`
+	Shared         bool                   `protobuf:"varint,4,opt,name=shared,proto3" json:"shared,omitempty"`
+	Hidden         bool                   `protobuf:"varint,5,opt,name=hidden,proto3" json:"hidden,omitempty"`
+	PinnedBy       []byte                 `protobuf:"bytes,6,opt,name=pinned_by,json=pinnedBy,proto3" json:"pinned_by,omitempty"`
+	PinnedMs       int64                  `protobuf:"varint,7,opt,name=pinned_ms,json=pinnedMs,proto3" json:"pinned_ms,omitempty"`
+	UpdatedMs      int64                  `protobuf:"varint,8,opt,name=updated_ms,json=updatedMs,proto3" json:"updated_ms,omitempty"`
+	Active         bool                   `protobuf:"varint,9,opt,name=active,proto3" json:"active,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *BackupPin) Reset() {
+	*x = BackupPin{}
+	mi := &file_otter_v1_backup_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BackupPin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BackupPin) ProtoMessage() {}
+
+func (x *BackupPin) ProtoReflect() protoreflect.Message {
+	mi := &file_otter_v1_backup_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BackupPin.ProtoReflect.Descriptor instead.
+func (*BackupPin) Descriptor() ([]byte, []int) {
+	return file_otter_v1_backup_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *BackupPin) GetConversationId() int64 {
+	if x != nil {
+		return x.ConversationId
+	}
+	return 0
+}
+
+func (x *BackupPin) GetMessageId() []byte {
+	if x != nil {
+		return x.MessageId
+	}
+	return nil
+}
+
+func (x *BackupPin) GetAuthor() []byte {
+	if x != nil {
+		return x.Author
+	}
+	return nil
+}
+
+func (x *BackupPin) GetShared() bool {
+	if x != nil {
+		return x.Shared
+	}
+	return false
+}
+
+func (x *BackupPin) GetHidden() bool {
+	if x != nil {
+		return x.Hidden
+	}
+	return false
+}
+
+func (x *BackupPin) GetPinnedBy() []byte {
+	if x != nil {
+		return x.PinnedBy
+	}
+	return nil
+}
+
+func (x *BackupPin) GetPinnedMs() int64 {
+	if x != nil {
+		return x.PinnedMs
+	}
+	return 0
+}
+
+func (x *BackupPin) GetUpdatedMs() int64 {
+	if x != nil {
+		return x.UpdatedMs
+	}
+	return 0
+}
+
+func (x *BackupPin) GetActive() bool {
+	if x != nil {
+		return x.Active
+	}
+	return false
+}
+
 var File_otter_v1_backup_proto protoreflect.FileDescriptor
 
 const file_otter_v1_backup_proto_rawDesc = "" +
 	"\n" +
-	"\x15otter/v1/backup.proto\x12\botter.v1\"\xc3\x04\n" +
+	"\x15otter/v1/backup.proto\x12\botter.v1\"\xec\x04\n" +
 	"\x0eBackupSnapshot\x12\x16\n" +
 	"\x06format\x18\x01 \x01(\rR\x06format\x12\x1d\n" +
 	"\n" +
@@ -868,7 +984,8 @@ const file_otter_v1_backup_proto_rawDesc = "" +
 	"\x13photo_auto_download\x18\f \x01(\rR\x11photoAutoDownload\x121\n" +
 	"\x15photo_save_to_gallery\x18\r \x01(\bR\x12photoSaveToGallery\x12\x1d\n" +
 	"\n" +
-	"news_muted\x18\x0e \x01(\bR\tnewsMuted\"\xb1\x02\n" +
+	"news_muted\x18\x0e \x01(\bR\tnewsMuted\x12'\n" +
+	"\x04pins\x18\x0f \x03(\v2\x13.otter.v1.BackupPinR\x04pins\"\xb1\x02\n" +
 	"\rBackupContact\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\fR\x06userId\x12\x1a\n" +
 	"\busername\x18\x02 \x01(\tR\busername\x12!\n" +
@@ -940,7 +1057,19 @@ const file_otter_v1_backup_proto_rawDesc = "" +
 	"\amembers\x18\t \x03(\v2\x1b.otter.v1.BackupGroupMemberR\amembers\"B\n" +
 	"\x11BackupGroupMember\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\fR\x06userId\x12\x14\n" +
-	"\x05admin\x18\x02 \x01(\bR\x05adminBI\n" +
+	"\x05admin\x18\x02 \x01(\bR\x05admin\"\x8c\x02\n" +
+	"\tBackupPin\x12'\n" +
+	"\x0fconversation_id\x18\x01 \x01(\x03R\x0econversationId\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x02 \x01(\fR\tmessageId\x12\x16\n" +
+	"\x06author\x18\x03 \x01(\fR\x06author\x12\x16\n" +
+	"\x06shared\x18\x04 \x01(\bR\x06shared\x12\x16\n" +
+	"\x06hidden\x18\x05 \x01(\bR\x06hidden\x12\x1b\n" +
+	"\tpinned_by\x18\x06 \x01(\fR\bpinnedBy\x12\x1b\n" +
+	"\tpinned_ms\x18\a \x01(\x03R\bpinnedMs\x12\x1d\n" +
+	"\n" +
+	"updated_ms\x18\b \x01(\x03R\tupdatedMs\x12\x16\n" +
+	"\x06active\x18\t \x01(\bR\x06activeBI\n" +
 	"\x15app.ottermsg.proto.v1P\x01Z.ottermsg/server/internal/proto/otterv1;otterv1b\x06proto3"
 
 var (
@@ -955,7 +1084,7 @@ func file_otter_v1_backup_proto_rawDescGZIP() []byte {
 	return file_otter_v1_backup_proto_rawDescData
 }
 
-var file_otter_v1_backup_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_otter_v1_backup_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_otter_v1_backup_proto_goTypes = []any{
 	(*BackupSnapshot)(nil),     // 0: otter.v1.BackupSnapshot
 	(*BackupContact)(nil),      // 1: otter.v1.BackupContact
@@ -965,20 +1094,22 @@ var file_otter_v1_backup_proto_goTypes = []any{
 	(*BackupRecipient)(nil),    // 5: otter.v1.BackupRecipient
 	(*BackupGroup)(nil),        // 6: otter.v1.BackupGroup
 	(*BackupGroupMember)(nil),  // 7: otter.v1.BackupGroupMember
+	(*BackupPin)(nil),          // 8: otter.v1.BackupPin
 }
 var file_otter_v1_backup_proto_depIdxs = []int32{
 	1, // 0: otter.v1.BackupSnapshot.contacts:type_name -> otter.v1.BackupContact
 	2, // 1: otter.v1.BackupSnapshot.conversations:type_name -> otter.v1.BackupConversation
 	3, // 2: otter.v1.BackupSnapshot.messages:type_name -> otter.v1.BackupMessage
 	6, // 3: otter.v1.BackupSnapshot.groups:type_name -> otter.v1.BackupGroup
-	4, // 4: otter.v1.BackupMessage.attachment:type_name -> otter.v1.BackupAttachment
-	5, // 5: otter.v1.BackupMessage.recipients:type_name -> otter.v1.BackupRecipient
-	7, // 6: otter.v1.BackupGroup.members:type_name -> otter.v1.BackupGroupMember
-	7, // [7:7] is the sub-list for method output_type
-	7, // [7:7] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	8, // 4: otter.v1.BackupSnapshot.pins:type_name -> otter.v1.BackupPin
+	4, // 5: otter.v1.BackupMessage.attachment:type_name -> otter.v1.BackupAttachment
+	5, // 6: otter.v1.BackupMessage.recipients:type_name -> otter.v1.BackupRecipient
+	7, // 7: otter.v1.BackupGroup.members:type_name -> otter.v1.BackupGroupMember
+	8, // [8:8] is the sub-list for method output_type
+	8, // [8:8] is the sub-list for method input_type
+	8, // [8:8] is the sub-list for extension type_name
+	8, // [8:8] is the sub-list for extension extendee
+	0, // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_otter_v1_backup_proto_init() }
@@ -992,7 +1123,7 @@ func file_otter_v1_backup_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_otter_v1_backup_proto_rawDesc), len(file_otter_v1_backup_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -14,6 +14,7 @@ message Content {
     SessionReset session_reset = 5;
     CallMessage call = 6;
     LocationUpdate location_update = 7; // M11 (D140)
+    PinMessage pin = 8;           // M15 (D161)
   }
   int64 sent_ms = 10;
 }
@@ -60,6 +61,15 @@ message LocationUpdate {
   uint32 speed_cms = 7;
   int64 fix_ms = 8;       // time of the fix, sender clock
   bool stopped = 9;
+}
+
+// M15 (D161): pin or unpin a message for everyone in the chat. Not urgent, no receipts, never shown as a message,
+// never creates a chat; apps before 0.18.0 ignore it. Conflicts: the larger Content.sent_ms wins per message.
+message PinMessage {
+  bytes message_id = 1;    // the pinned message's DataMessage.message_id
+  bytes author = 2;        // that message's sender user id
+  bool pinned = 3;         // true = pin, false = unpin
+  GroupContext group = 4;  // set in groups (SENDER_KEY envelope)
 }
 
 // An encrypted blob the receiver downloads (D46). Client-only: nodes never see it in plaintext.

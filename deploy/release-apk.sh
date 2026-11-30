@@ -13,7 +13,8 @@ bt=$(ls -d "$sdk"/build-tools/* 2>/dev/null | sort -V | tail -1 || true)
 apksigner=$(command -v apksigner || echo "$bt/apksigner")
 aapt2=$(command -v aapt2 || echo "$bt/aapt2")
 [[ -x "$apksigner" && -x "$aapt2" ]] || die "apksigner/aapt2 not found (set ANDROID_HOME)"
-certs=$("$apksigner" verify --print-certs "$apk") || die "APK signature does not verify"
+# -J-enable-native-access: quiets the JDK 24+ "restricted method" warnings from conscrypt in apksigner
+certs=$("$apksigner" -J-enable-native-access=ALL-UNNAMED verify --print-certs "$apk") || die "APK signature does not verify"
 if grep -q "CN=Android Debug" <<< "$certs"; then die "debug-signed APK: build the release with keystore.properties (D68)"; fi
 badging=$("$aapt2" dump badging "$apk") || die "aapt2 cannot read $apk"
 name=$(sed -n "s/.* versionName='\([^']*\)'.*/\1/p" <<< "$badging" | head -1)

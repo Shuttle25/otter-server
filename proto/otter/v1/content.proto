@@ -15,6 +15,7 @@ message Content {
     CallMessage call = 6;
     LocationUpdate location_update = 7; // M11 (D140)
     PinMessage pin = 8;           // M15 (D161)
+    ProfileUpdate profile = 9;    // M16 (D162)
   }
   int64 sent_ms = 10;
 }
@@ -70,6 +71,15 @@ message PinMessage {
   bytes author = 2;        // that message's sender user id
   bool pinned = 3;         // true = pin, false = unpin
   GroupContext group = 4;  // set in groups (SENDER_KEY envelope)
+}
+
+// M16 (D162): the sender's profile photo. Not urgent, no receipts, never shown as a message, never creates a chat;
+// apps before 0.19.0 ignore it. Receivers keep only a larger version.
+message ProfileUpdate {
+  uint64 version = 1;       // the sender's change time in ms
+  bytes avatar_jpeg = 2;    // JPEG, 64..640 px each side, <= 96 KiB; empty when removed
+  bool removed = 3;         // the photo was deleted
+  GroupContext group = 4;   // set when sent to a group (SENDER_KEY envelope)
 }
 
 // An encrypted blob the receiver downloads (D46). Client-only: nodes never see it in plaintext.

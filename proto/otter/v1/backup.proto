@@ -22,6 +22,7 @@ message BackupSnapshot {
   bool photo_save_to_gallery = 13;
   bool news_muted = 14;         // «Новости Выдры» muted (D146); the news chat itself is not backed up (D67)
   repeated BackupPin pins = 15;  // D161
+  repeated BackupAvatar avatars = 16;  // D162
 }
 
 message BackupContact {
@@ -63,3 +64,5 @@ message BackupPin {
   int64 conversation_id = 1; bytes message_id = 2; bytes author = 3; bool shared = 4; bool hidden = 5;
   bytes pinned_by = 6; int64 pinned_ms = 7; int64 updated_ms = 8; bool active = 9;
 }
+
+message BackupAvatar { bytes user_id = 1; uint64 version = 2; bytes jpeg = 3; }

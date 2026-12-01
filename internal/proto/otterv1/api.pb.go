@@ -91,6 +91,56 @@ func (Status) EnumDescriptor() ([]byte, []int) {
 	return file_otter_v1_api_proto_rawDescGZIP(), []int{0}
 }
 
+// M17 (D165): the kind of client that logs in.
+type ClientKind int32
+
+const (
+	ClientKind_CLIENT_KIND_UNSPECIFIED ClientKind = 0
+	ClientKind_PHONE                   ClientKind = 1
+	ClientKind_DESKTOP                 ClientKind = 2
+)
+
+// Enum value maps for ClientKind.
+var (
+	ClientKind_name = map[int32]string{
+		0: "CLIENT_KIND_UNSPECIFIED",
+		1: "PHONE",
+		2: "DESKTOP",
+	}
+	ClientKind_value = map[string]int32{
+		"CLIENT_KIND_UNSPECIFIED": 0,
+		"PHONE":                   1,
+		"DESKTOP":                 2,
+	}
+)
+
+func (x ClientKind) Enum() *ClientKind {
+	p := new(ClientKind)
+	*p = x
+	return p
+}
+
+func (x ClientKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ClientKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_otter_v1_api_proto_enumTypes[1].Descriptor()
+}
+
+func (ClientKind) Type() protoreflect.EnumType {
+	return &file_otter_v1_api_proto_enumTypes[1]
+}
+
+func (x ClientKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ClientKind.Descriptor instead.
+func (ClientKind) EnumDescriptor() ([]byte, []int) {
+	return file_otter_v1_api_proto_rawDescGZIP(), []int{1}
+}
+
 type Frame struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Kind:
@@ -452,6 +502,8 @@ type LoginRequest struct {
 	DeviceId      uint32                 `protobuf:"varint,2,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
 	TsMs          int64                  `protobuf:"varint,3,opt,name=ts_ms,json=tsMs,proto3" json:"ts_ms,omitempty"`
 	Signature     []byte                 `protobuf:"bytes,4,opt,name=signature,proto3" json:"signature,omitempty"`
+	AppVersion    uint32                 `protobuf:"varint,5,opt,name=app_version,json=appVersion,proto3" json:"app_version,omitempty"` // M17 (D165): the app's versionCode; 0 = old client. Old nodes ignore it
+	Client        ClientKind             `protobuf:"varint,6,opt,name=client,proto3,enum=otter.v1.ClientKind" json:"client,omitempty"`  // M17 (D165): which client logs in; unspecified = phone
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -512,6 +564,20 @@ func (x *LoginRequest) GetSignature() []byte {
 		return x.Signature
 	}
 	return nil
+}
+
+func (x *LoginRequest) GetAppVersion() uint32 {
+	if x != nil {
+		return x.AppVersion
+	}
+	return 0
+}
+
+func (x *LoginRequest) GetClient() ClientKind {
+	if x != nil {
+		return x.Client
+	}
+	return ClientKind_CLIENT_KIND_UNSPECIFIED
 }
 
 type RegisterRequest struct {
@@ -1500,6 +1566,103 @@ func (x *AdminRequest) GetSignature() []byte {
 	return nil
 }
 
+// M17 (D169): when this node first saw each user (admin listing). Old clients ignore it.
+type FirstSeen struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	UserId        []byte                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	FirstSeenMs   int64                  `protobuf:"varint,2,opt,name=first_seen_ms,json=firstSeenMs,proto3" json:"first_seen_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FirstSeen) Reset() {
+	*x = FirstSeen{}
+	mi := &file_otter_v1_api_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FirstSeen) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FirstSeen) ProtoMessage() {}
+
+func (x *FirstSeen) ProtoReflect() protoreflect.Message {
+	mi := &file_otter_v1_api_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FirstSeen.ProtoReflect.Descriptor instead.
+func (*FirstSeen) Descriptor() ([]byte, []int) {
+	return file_otter_v1_api_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *FirstSeen) GetUserId() []byte {
+	if x != nil {
+		return x.UserId
+	}
+	return nil
+}
+
+func (x *FirstSeen) GetFirstSeenMs() int64 {
+	if x != nil {
+		return x.FirstSeenMs
+	}
+	return 0
+}
+
+type FirstSeenList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*FirstSeen           `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FirstSeenList) Reset() {
+	*x = FirstSeenList{}
+	mi := &file_otter_v1_api_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FirstSeenList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FirstSeenList) ProtoMessage() {}
+
+func (x *FirstSeenList) ProtoReflect() protoreflect.Message {
+	mi := &file_otter_v1_api_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FirstSeenList.ProtoReflect.Descriptor instead.
+func (*FirstSeenList) Descriptor() ([]byte, []int) {
+	return file_otter_v1_api_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *FirstSeenList) GetEntries() []*FirstSeen {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
 type BackupFetchRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Username      string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
@@ -1510,7 +1673,7 @@ type BackupFetchRequest struct {
 
 func (x *BackupFetchRequest) Reset() {
 	*x = BackupFetchRequest{}
-	mi := &file_otter_v1_api_proto_msgTypes[25]
+	mi := &file_otter_v1_api_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1522,7 +1685,7 @@ func (x *BackupFetchRequest) String() string {
 func (*BackupFetchRequest) ProtoMessage() {}
 
 func (x *BackupFetchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_api_proto_msgTypes[25]
+	mi := &file_otter_v1_api_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1535,7 +1698,7 @@ func (x *BackupFetchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackupFetchRequest.ProtoReflect.Descriptor instead.
 func (*BackupFetchRequest) Descriptor() ([]byte, []int) {
-	return file_otter_v1_api_proto_rawDescGZIP(), []int{25}
+	return file_otter_v1_api_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *BackupFetchRequest) GetUsername() string {
@@ -1562,7 +1725,7 @@ type BackupFetchResponse struct {
 
 func (x *BackupFetchResponse) Reset() {
 	*x = BackupFetchResponse{}
-	mi := &file_otter_v1_api_proto_msgTypes[26]
+	mi := &file_otter_v1_api_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1574,7 +1737,7 @@ func (x *BackupFetchResponse) String() string {
 func (*BackupFetchResponse) ProtoMessage() {}
 
 func (x *BackupFetchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_api_proto_msgTypes[26]
+	mi := &file_otter_v1_api_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1587,7 +1750,7 @@ func (x *BackupFetchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackupFetchResponse.ProtoReflect.Descriptor instead.
 func (*BackupFetchResponse) Descriptor() ([]byte, []int) {
-	return file_otter_v1_api_proto_rawDescGZIP(), []int{26}
+	return file_otter_v1_api_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *BackupFetchResponse) GetBackupMeta() *Record {
@@ -1615,7 +1778,7 @@ type ApkGetRequest struct {
 
 func (x *ApkGetRequest) Reset() {
 	*x = ApkGetRequest{}
-	mi := &file_otter_v1_api_proto_msgTypes[27]
+	mi := &file_otter_v1_api_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1627,7 +1790,7 @@ func (x *ApkGetRequest) String() string {
 func (*ApkGetRequest) ProtoMessage() {}
 
 func (x *ApkGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_api_proto_msgTypes[27]
+	mi := &file_otter_v1_api_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1640,7 +1803,7 @@ func (x *ApkGetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApkGetRequest.ProtoReflect.Descriptor instead.
 func (*ApkGetRequest) Descriptor() ([]byte, []int) {
-	return file_otter_v1_api_proto_rawDescGZIP(), []int{27}
+	return file_otter_v1_api_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ApkGetRequest) GetSha256() []byte {
@@ -1667,7 +1830,7 @@ type ApkChunk struct {
 
 func (x *ApkChunk) Reset() {
 	*x = ApkChunk{}
-	mi := &file_otter_v1_api_proto_msgTypes[28]
+	mi := &file_otter_v1_api_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1679,7 +1842,7 @@ func (x *ApkChunk) String() string {
 func (*ApkChunk) ProtoMessage() {}
 
 func (x *ApkChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_api_proto_msgTypes[28]
+	mi := &file_otter_v1_api_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1692,7 +1855,7 @@ func (x *ApkChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApkChunk.ProtoReflect.Descriptor instead.
 func (*ApkChunk) Descriptor() ([]byte, []int) {
-	return file_otter_v1_api_proto_rawDescGZIP(), []int{28}
+	return file_otter_v1_api_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ApkChunk) GetData() []byte {
@@ -1722,7 +1885,7 @@ type TurnCredentials struct {
 
 func (x *TurnCredentials) Reset() {
 	*x = TurnCredentials{}
-	mi := &file_otter_v1_api_proto_msgTypes[29]
+	mi := &file_otter_v1_api_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1734,7 +1897,7 @@ func (x *TurnCredentials) String() string {
 func (*TurnCredentials) ProtoMessage() {}
 
 func (x *TurnCredentials) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_api_proto_msgTypes[29]
+	mi := &file_otter_v1_api_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1747,7 +1910,7 @@ func (x *TurnCredentials) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnCredentials.ProtoReflect.Descriptor instead.
 func (*TurnCredentials) Descriptor() ([]byte, []int) {
-	return file_otter_v1_api_proto_rawDescGZIP(), []int{29}
+	return file_otter_v1_api_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *TurnCredentials) GetUsername() string {
@@ -1788,7 +1951,7 @@ type PushStatusRequest struct {
 
 func (x *PushStatusRequest) Reset() {
 	*x = PushStatusRequest{}
-	mi := &file_otter_v1_api_proto_msgTypes[30]
+	mi := &file_otter_v1_api_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1800,7 +1963,7 @@ func (x *PushStatusRequest) String() string {
 func (*PushStatusRequest) ProtoMessage() {}
 
 func (x *PushStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_api_proto_msgTypes[30]
+	mi := &file_otter_v1_api_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1813,7 +1976,7 @@ func (x *PushStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushStatusRequest.ProtoReflect.Descriptor instead.
 func (*PushStatusRequest) Descriptor() ([]byte, []int) {
-	return file_otter_v1_api_proto_rawDescGZIP(), []int{30}
+	return file_otter_v1_api_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *PushStatusRequest) GetUserId() []byte {
@@ -1832,7 +1995,7 @@ type PushStatus struct {
 
 func (x *PushStatus) Reset() {
 	*x = PushStatus{}
-	mi := &file_otter_v1_api_proto_msgTypes[31]
+	mi := &file_otter_v1_api_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1844,7 +2007,7 @@ func (x *PushStatus) String() string {
 func (*PushStatus) ProtoMessage() {}
 
 func (x *PushStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_api_proto_msgTypes[31]
+	mi := &file_otter_v1_api_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1857,7 +2020,7 @@ func (x *PushStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushStatus.ProtoReflect.Descriptor instead.
 func (*PushStatus) Descriptor() ([]byte, []int) {
-	return file_otter_v1_api_proto_rawDescGZIP(), []int{31}
+	return file_otter_v1_api_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *PushStatus) GetHasPush() bool {
@@ -1894,12 +2057,15 @@ const file_otter_v1_api_proto_rawDesc = "" +
 	"\anode_id\x18\x02 \x01(\fR\x06nodeId\x12\x14\n" +
 	"\x05nonce\x18\x03 \x01(\fR\x05nonce\x12)\n" +
 	"\x10manifest_version\x18\x04 \x01(\x04R\x0fmanifestVersion\x12$\n" +
-	"\x0eserver_time_ms\x18\x05 \x01(\x03R\fserverTimeMs\"w\n" +
+	"\x0eserver_time_ms\x18\x05 \x01(\x03R\fserverTimeMs\"\xc6\x01\n" +
 	"\fLoginRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\fR\x06userId\x12\x1b\n" +
 	"\tdevice_id\x18\x02 \x01(\rR\bdeviceId\x12\x13\n" +
 	"\x05ts_ms\x18\x03 \x01(\x03R\x04tsMs\x12\x1c\n" +
-	"\tsignature\x18\x04 \x01(\fR\tsignature\"\xd0\x01\n" +
+	"\tsignature\x18\x04 \x01(\fR\tsignature\x12\x1f\n" +
+	"\vapp_version\x18\x05 \x01(\rR\n" +
+	"appVersion\x12,\n" +
+	"\x06client\x18\x06 \x01(\x0e2\x14.otter.v1.ClientKindR\x06client\"\xd0\x01\n" +
 	"\x0fRegisterRequest\x12#\n" +
 	"\rinvite_secret\x18\x01 \x01(\fR\finviteSecret\x129\n" +
 	"\x0fdirectory_entry\x18\x02 \x01(\v2\x10.otter.v1.RecordR\x0edirectoryEntry\x12*\n" +
@@ -1962,7 +2128,12 @@ const file_otter_v1_api_proto_rawDesc = "" +
 	"candidates\"A\n" +
 	"\fAdminRequest\x12\x13\n" +
 	"\x05ts_ms\x18\x01 \x01(\x03R\x04tsMs\x12\x1c\n" +
-	"\tsignature\x18\x02 \x01(\fR\tsignature\"Q\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\"H\n" +
+	"\tFirstSeen\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\fR\x06userId\x12\"\n" +
+	"\rfirst_seen_ms\x18\x02 \x01(\x03R\vfirstSeenMs\">\n" +
+	"\rFirstSeenList\x12-\n" +
+	"\aentries\x18\x01 \x03(\v2\x13.otter.v1.FirstSeenR\aentries\"Q\n" +
 	"\x12BackupFetchRequest\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1f\n" +
 	"\vauth_secret\x18\x02 \x01(\fR\n" +
@@ -1998,7 +2169,12 @@ const file_otter_v1_api_proto_rawDesc = "" +
 	"\x0eSTATUS_REVOKED\x10\x06\x12\x10\n" +
 	"\fSTATUS_QUOTA\x10\a\x12\x13\n" +
 	"\x0fSTATUS_INTERNAL\x10\b\x12\x16\n" +
-	"\x12STATUS_UNAVAILABLE\x10\tBI\n" +
+	"\x12STATUS_UNAVAILABLE\x10\t*A\n" +
+	"\n" +
+	"ClientKind\x12\x1b\n" +
+	"\x17CLIENT_KIND_UNSPECIFIED\x10\x00\x12\t\n" +
+	"\x05PHONE\x10\x01\x12\v\n" +
+	"\aDESKTOP\x10\x02BI\n" +
 	"\x15app.ottermsg.proto.v1P\x01Z.ottermsg/server/internal/proto/otterv1;otterv1b\x06proto3"
 
 var (
@@ -2013,63 +2189,68 @@ func file_otter_v1_api_proto_rawDescGZIP() []byte {
 	return file_otter_v1_api_proto_rawDescData
 }
 
-var file_otter_v1_api_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_otter_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
+var file_otter_v1_api_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_otter_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_otter_v1_api_proto_goTypes = []any{
 	(Status)(0),                    // 0: otter.v1.Status
-	(*Frame)(nil),                  // 1: otter.v1.Frame
-	(*Request)(nil),                // 2: otter.v1.Request
-	(*Response)(nil),               // 3: otter.v1.Response
-	(*Event)(nil),                  // 4: otter.v1.Event
-	(*Hello)(nil),                  // 5: otter.v1.Hello
-	(*LoginRequest)(nil),           // 6: otter.v1.LoginRequest
-	(*RegisterRequest)(nil),        // 7: otter.v1.RegisterRequest
-	(*RecordRequest)(nil),          // 8: otter.v1.RecordRequest
-	(*RecordBatch)(nil),            // 9: otter.v1.RecordBatch
-	(*DirectoryGetRequest)(nil),    // 10: otter.v1.DirectoryGetRequest
-	(*DirectoryLookupRequest)(nil), // 11: otter.v1.DirectoryLookupRequest
-	(*TileRequest)(nil),            // 12: otter.v1.TileRequest
-	(*TileResponse)(nil),           // 13: otter.v1.TileResponse
-	(*PreKeyFetchRequest)(nil),     // 14: otter.v1.PreKeyFetchRequest
-	(*ManifestResponse)(nil),       // 15: otter.v1.ManifestResponse
-	(*PrekeysLow)(nil),             // 16: otter.v1.PrekeysLow
-	(*Empty)(nil),                  // 17: otter.v1.Empty
-	(*BlobPutRequest)(nil),         // 18: otter.v1.BlobPutRequest
-	(*BlobGetRequest)(nil),         // 19: otter.v1.BlobGetRequest
-	(*BlobChunk)(nil),              // 20: otter.v1.BlobChunk
-	(*BlobStatus)(nil),             // 21: otter.v1.BlobStatus
-	(*LoginResponse)(nil),          // 22: otter.v1.LoginResponse
-	(*BackupAuthRequest)(nil),      // 23: otter.v1.BackupAuthRequest
-	(*BackupAuthResponse)(nil),     // 24: otter.v1.BackupAuthResponse
-	(*AdminRequest)(nil),           // 25: otter.v1.AdminRequest
-	(*BackupFetchRequest)(nil),     // 26: otter.v1.BackupFetchRequest
-	(*BackupFetchResponse)(nil),    // 27: otter.v1.BackupFetchResponse
-	(*ApkGetRequest)(nil),          // 28: otter.v1.ApkGetRequest
-	(*ApkChunk)(nil),               // 29: otter.v1.ApkChunk
-	(*TurnCredentials)(nil),        // 30: otter.v1.TurnCredentials
-	(*PushStatusRequest)(nil),      // 31: otter.v1.PushStatusRequest
-	(*PushStatus)(nil),             // 32: otter.v1.PushStatus
-	(*Record)(nil),                 // 33: otter.v1.Record
+	(ClientKind)(0),                // 1: otter.v1.ClientKind
+	(*Frame)(nil),                  // 2: otter.v1.Frame
+	(*Request)(nil),                // 3: otter.v1.Request
+	(*Response)(nil),               // 4: otter.v1.Response
+	(*Event)(nil),                  // 5: otter.v1.Event
+	(*Hello)(nil),                  // 6: otter.v1.Hello
+	(*LoginRequest)(nil),           // 7: otter.v1.LoginRequest
+	(*RegisterRequest)(nil),        // 8: otter.v1.RegisterRequest
+	(*RecordRequest)(nil),          // 9: otter.v1.RecordRequest
+	(*RecordBatch)(nil),            // 10: otter.v1.RecordBatch
+	(*DirectoryGetRequest)(nil),    // 11: otter.v1.DirectoryGetRequest
+	(*DirectoryLookupRequest)(nil), // 12: otter.v1.DirectoryLookupRequest
+	(*TileRequest)(nil),            // 13: otter.v1.TileRequest
+	(*TileResponse)(nil),           // 14: otter.v1.TileResponse
+	(*PreKeyFetchRequest)(nil),     // 15: otter.v1.PreKeyFetchRequest
+	(*ManifestResponse)(nil),       // 16: otter.v1.ManifestResponse
+	(*PrekeysLow)(nil),             // 17: otter.v1.PrekeysLow
+	(*Empty)(nil),                  // 18: otter.v1.Empty
+	(*BlobPutRequest)(nil),         // 19: otter.v1.BlobPutRequest
+	(*BlobGetRequest)(nil),         // 20: otter.v1.BlobGetRequest
+	(*BlobChunk)(nil),              // 21: otter.v1.BlobChunk
+	(*BlobStatus)(nil),             // 22: otter.v1.BlobStatus
+	(*LoginResponse)(nil),          // 23: otter.v1.LoginResponse
+	(*BackupAuthRequest)(nil),      // 24: otter.v1.BackupAuthRequest
+	(*BackupAuthResponse)(nil),     // 25: otter.v1.BackupAuthResponse
+	(*AdminRequest)(nil),           // 26: otter.v1.AdminRequest
+	(*FirstSeen)(nil),              // 27: otter.v1.FirstSeen
+	(*FirstSeenList)(nil),          // 28: otter.v1.FirstSeenList
+	(*BackupFetchRequest)(nil),     // 29: otter.v1.BackupFetchRequest
+	(*BackupFetchResponse)(nil),    // 30: otter.v1.BackupFetchResponse
+	(*ApkGetRequest)(nil),          // 31: otter.v1.ApkGetRequest
+	(*ApkChunk)(nil),               // 32: otter.v1.ApkChunk
+	(*TurnCredentials)(nil),        // 33: otter.v1.TurnCredentials
+	(*PushStatusRequest)(nil),      // 34: otter.v1.PushStatusRequest
+	(*PushStatus)(nil),             // 35: otter.v1.PushStatus
+	(*Record)(nil),                 // 36: otter.v1.Record
 }
 var file_otter_v1_api_proto_depIdxs = []int32{
-	2,  // 0: otter.v1.Frame.request:type_name -> otter.v1.Request
-	3,  // 1: otter.v1.Frame.response:type_name -> otter.v1.Response
-	4,  // 2: otter.v1.Frame.event:type_name -> otter.v1.Event
+	3,  // 0: otter.v1.Frame.request:type_name -> otter.v1.Request
+	4,  // 1: otter.v1.Frame.response:type_name -> otter.v1.Response
+	5,  // 2: otter.v1.Frame.event:type_name -> otter.v1.Event
 	0,  // 3: otter.v1.Response.status:type_name -> otter.v1.Status
-	33, // 4: otter.v1.RegisterRequest.directory_entry:type_name -> otter.v1.Record
-	33, // 5: otter.v1.RegisterRequest.prekeys:type_name -> otter.v1.Record
-	33, // 6: otter.v1.RegisterRequest.invite_used:type_name -> otter.v1.Record
-	33, // 7: otter.v1.RecordRequest.record:type_name -> otter.v1.Record
-	33, // 8: otter.v1.RecordBatch.records:type_name -> otter.v1.Record
-	33, // 9: otter.v1.ManifestResponse.manifest:type_name -> otter.v1.Record
-	33, // 10: otter.v1.LoginResponse.install:type_name -> otter.v1.Record
-	33, // 11: otter.v1.BackupFetchResponse.backup_meta:type_name -> otter.v1.Record
-	33, // 12: otter.v1.BackupFetchResponse.blob_meta:type_name -> otter.v1.Record
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	1,  // 4: otter.v1.LoginRequest.client:type_name -> otter.v1.ClientKind
+	36, // 5: otter.v1.RegisterRequest.directory_entry:type_name -> otter.v1.Record
+	36, // 6: otter.v1.RegisterRequest.prekeys:type_name -> otter.v1.Record
+	36, // 7: otter.v1.RegisterRequest.invite_used:type_name -> otter.v1.Record
+	36, // 8: otter.v1.RecordRequest.record:type_name -> otter.v1.Record
+	36, // 9: otter.v1.RecordBatch.records:type_name -> otter.v1.Record
+	36, // 10: otter.v1.ManifestResponse.manifest:type_name -> otter.v1.Record
+	36, // 11: otter.v1.LoginResponse.install:type_name -> otter.v1.Record
+	27, // 12: otter.v1.FirstSeenList.entries:type_name -> otter.v1.FirstSeen
+	36, // 13: otter.v1.BackupFetchResponse.backup_meta:type_name -> otter.v1.Record
+	36, // 14: otter.v1.BackupFetchResponse.blob_meta:type_name -> otter.v1.Record
+	15, // [15:15] is the sub-list for method output_type
+	15, // [15:15] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_otter_v1_api_proto_init() }
@@ -2088,8 +2269,8 @@ func file_otter_v1_api_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_otter_v1_api_proto_rawDesc), len(file_otter_v1_api_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   32,
+			NumEnums:      2,
+			NumMessages:   34,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

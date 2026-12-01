@@ -60,6 +60,15 @@ message LoginRequest {
   uint32 device_id = 2;
   int64 ts_ms = 3;
   bytes signature = 4;
+  uint32 app_version = 5;  // M17 (D165): the app's versionCode; 0 = old client. Old nodes ignore it
+  ClientKind client = 6;   // M17 (D165): which client logs in; unspecified = phone
+}
+
+// M17 (D165): the kind of client that logs in.
+enum ClientKind {
+  CLIENT_KIND_UNSPECIFIED = 0;
+  PHONE = 1;
+  DESKTOP = 2;
 }
 
 message RegisterRequest {
@@ -156,6 +165,16 @@ message BackupAuthResponse {
 message AdminRequest {
   int64 ts_ms = 1;
   bytes signature = 2;
+}
+
+// M17 (D169): when this node first saw each user (admin listing). Old clients ignore it.
+message FirstSeen {
+  bytes user_id = 1;
+  int64 first_seen_ms = 2;
+}
+
+message FirstSeenList {
+  repeated FirstSeen entries = 1;
 }
 
 message BackupFetchRequest {

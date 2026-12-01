@@ -1,6 +1,8 @@
 syntax = "proto3";
 package otter.v1;
 
+import "otter/v1/records.proto";
+
 option go_package = "ottermsg/server/internal/proto/otterv1;otterv1";
 option java_package = "app.ottermsg.proto.v1";
 option java_multiple_files = true;
@@ -26,6 +28,8 @@ message PeerFrame {
     PeerTunnelClose tunnel_close = 15;
     PeerTileGet tile_get = 16; // M11 (D141)
     PeerTile tile = 17;
+    PeerProveQuery prove_query = 18; // M17 (D167); old peers ignore unknown cases
+    PeerProve prove = 19;
   }
 }
 
@@ -104,6 +108,20 @@ message PeerHoldsQuery {
   bytes record_key = 2;
 }
 
+// M17 (D167): proof of storage. The asker sends a nonce; the holder answers sha256(nonce || record bytes), or names the
+// record that superseded it.
+message PeerProveQuery {
+  uint64 req = 1;
+  bytes record_key = 2;
+  bytes nonce = 3;
+}
+
+message PeerProve {
+  uint64 req = 1;
+  bytes digest = 2;
+  Record superseded_by = 3;
+}
+
 message PeerHolds {
   uint64 req = 1;
   bool held = 2;
@@ -113,6 +131,7 @@ message PeerHolds {
 // receiving node. It rides on the existing peer session, whichever side dialed it (D132).
 message PeerTunnelOpen {
   uint64 stream = 1;
+  string source = 2; // the opening node's SourceOf for the phone; D166
 }
 
 message PeerTunnelData {

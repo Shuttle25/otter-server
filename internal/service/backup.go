@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/proto"
+	"ottermsg/server/internal/limits"
 	pb "ottermsg/server/internal/proto/otterv1"
 	"ottermsg/server/internal/store"
 )
@@ -26,6 +27,12 @@ const (
 // RestoreLimits (D105): a stranger can slow a name down on one node, never lock it.
 var RestoreLimits = store.AuthLimits{PerSourceHour: 5, FreePerName: 10, FreePerSource: 30,
 	BaseDelay: 30 * time.Second, MaxDelay: 15 * time.Minute}
+
+// RestoreLimitsOverall (D166): a restore relay's overall source "tunnel:<node>" — every phone it relays — at 4× the
+// per-source numbers, same backoff, on top of each phone's own "tunnel:<node>/<phone>" source under RestoreLimits.
+// FreePerName is not applied to it (the name rule does not depend on the source).
+var RestoreLimitsOverall = store.AuthLimits{PerSourceHour: 4 * RestoreLimits.PerSourceHour, FreePerName: RestoreLimits.FreePerName,
+	FreePerSource: 4 * RestoreLimits.FreePerSource, BaseDelay: RestoreLimits.BaseDelay, MaxDelay: RestoreLimits.MaxDelay}
 
 // fakeSalt answers backup.auth for unknown usernames (node-local; members publish a decoy BACKUP_META instead, C20).
 func (s *Service) fakeSalt(username string) []byte {
@@ -80,7 +87,8 @@ func (s *Service) BackupAuth(ctx context.Context, username string) (*pb.BackupAu
 
 // BackupFetch checks auth_secret against the verifier; on success returns both meta records and the blob key.
 // A name shared after a clash is refused (D103). The attempt is reserved as a failure per (account, source) before
-// the comparison and cleared when the secret is right or this node failed (D105, C4, C10).
+// the comparison and cleared when the secret is right or this node failed (D105, C4, C10). A relayed source
+// "tunnel:<node>/<phone>" is also checked against the relay's overall "tunnel:<node>" (RestoreLimitsOverall, D166).
 func (s *Service) BackupFetch(ctx context.Context, username, source string, secret []byte) (*pb.BackupFetchResponse, []byte, error) {
 	if s.NoBackups() { // D113, before the attempt is counted
 		return nil, nil, fmt.Errorf("%w: restore through another node", ErrUnavailable)
@@ -93,7 +101,8 @@ func (s *Service) BackupFetch(ctx context.Context, username, source string, secr
 		return nil, nil, fmt.Errorf("%w: ambiguous username, use name#tag", ErrConflict)
 	}
 	username = name // one failure counter per account, typed with or without its tag
-	id, err := s.Store.ReserveAuthAttempt(ctx, username, source, s.Now().UnixMilli(), RestoreLimits)
+	id, err := s.Store.ReserveAuthAttemptCapped(ctx, username, source, limits.Overall(source), s.Now().UnixMilli(),
+		RestoreLimits, RestoreLimitsOverall)
 	var sd *store.SlowDown
 	if errors.As(err, &sd) {
 		return nil, nil, fmt.Errorf("%w: %w", ErrRetryLater, sd)

@@ -9,6 +9,7 @@ import (
 	"github.com/coder/websocket"
 
 	"google.golang.org/protobuf/proto"
+	"ottermsg/server/internal/limits"
 	pb "ottermsg/server/internal/proto/otterv1"
 	"ottermsg/server/internal/service"
 )
@@ -29,11 +30,12 @@ var (
 // limit applies the request limits (D116); the refused request is answered RETRY_LATER and the session stays open.
 func (s *session) limit(method string) error {
 	g := s.g
-	if !g.IPRequests.Allow(s.ip) {
+	all := limits.Overall(s.ip) // a relayed phone also counts towards its relay's 4× cap (D166)
+	if !limits.AllowBoth(g.IPRequests, s.ip, g.TunnelRequests, all) {
 		g.Rejected.ReqRate.Add(1)
 		return errTooMany
 	}
-	if publicLimited[method] && !g.IPPublic.Allow(s.ip) {
+	if publicLimited[method] && !limits.AllowBoth(g.IPPublic, s.ip, g.TunnelPublic, all) {
 		g.Rejected.PublicRate.Add(1)
 		return errTooMany
 	}

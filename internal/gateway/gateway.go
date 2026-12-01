@@ -38,11 +38,15 @@ type Gateway struct {
 	PingTimeout  time.Duration
 
 	// Limits (D116). IPRequests: all requests of a source (limits.Source: IPv4, IPv6 /64, or a relayed restore's
-	// "tunnel:<node>"); IPPublic: the unauthenticated methods in publicLimited; UserWrites: write methods per
-	// logged-in user (Task 63). Loopback (REALITY's inner listener) is exempt unless ExemptLoopback is false (tests).
+	// "tunnel:<node>/<phone>", or "tunnel:<node>" from an older relay); IPPublic: the unauthenticated methods in
+	// publicLimited; UserWrites: write methods per logged-in user (Task 63). Loopback (REALITY's inner listener) is
+	// exempt unless ExemptLoopback is false (tests).
 	IPRequests, IPPublic, UserWrites *limits.Keyed
-	Rejected                         *limits.Counters
-	ExemptLoopback                   bool
+	// TunnelRequests, TunnelPublic: the same limits for a relay's overall key limits.Overall(source) =
+	// "tunnel:<node>" at 4× the per-source numbers, on top of each relayed phone's own key (D166).
+	TunnelRequests, TunnelPublic *limits.Keyed
+	Rejected                     *limits.Counters
+	ExemptLoopback               bool
 
 	// Version is this node's release, told to logged-in members only in LoginResponse.server_version (M9.5, D139);
 	// set by otter-node. Information only: a node can lie about it.
@@ -58,6 +62,7 @@ func New(svc *service.Service, log *slog.Logger) *Gateway {
 	g := &Gateway{PingInterval: 30 * time.Second, PingTimeout: 60 * time.Second,
 		IPRequests: limits.NewKeyed(DefaultRequestsPerIP, 10*DefaultRequestsPerIP), IPPublic: limits.NewKeyed(20.0/60, 20),
 		UserWrites: limits.NewKeyed(1, 300), Rejected: &limits.Counters{}, ExemptLoopback: true,
+		TunnelRequests: limits.NewKeyed(4*DefaultRequestsPerIP, 4*10*DefaultRequestsPerIP), TunnelPublic: limits.NewKeyed(4*20.0/60, 4*20),
 		svc: svc, log: log, sessions: map[*session]struct{}{}}
 	svc.Notify = g
 	return g

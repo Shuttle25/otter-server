@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -216,5 +217,52 @@ func TestAuthFailures(t *testing.T) {
 	}
 	if n, _ := s.PersistentBlobs(ctx, r16()); n != 0 {
 		t.Fatalf("persistent blobs of nobody: %d", n)
+	}
+}
+
+// D166: the overall source of a relay ("tunnel:<node>") counts every phone it relays and the old shared source, for
+// the hourly rule per (username, overall) and the daily free failures; other relays' rows ("tunnel:aab…") do not.
+func TestReserveAuthAttemptTunnelOverall(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	per := AuthLimits{PerSourceHour: 5, FreePerName: 1000, FreePerSource: 1000, BaseDelay: time.Second, MaxDelay: time.Minute}
+	all := AuthLimits{PerSourceHour: 3, FreePerName: 1000, FreePerSource: 6, BaseDelay: time.Second, MaxDelay: time.Minute}
+	now := int64(10_000_000)
+	reserve := func(name, src string) error {
+		_, err := s.ReserveAuthAttemptCapped(ctx, name, src, "tunnel:aa", now, per, all)
+		return err
+	}
+	// rows of another relay whose id shares the prefix never count
+	for i := 0; i < 10; i++ {
+		if err := s.AddAuthFailure(ctx, "anna", "tunnel:aab/203.0.113.1", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, src := range []string{"tunnel:aa/203.0.113.1", "tunnel:aa", "tunnel:aa/203.0.113.2"} {
+		if err := reserve("anna", src); err != nil {
+			t.Fatalf("attempt %d: %v", i, err)
+		}
+	}
+	var sd *SlowDown
+	if err := reserve("anna", "tunnel:aa/203.0.113.3"); !errors.As(err, &sd) {
+		t.Fatalf("4th attempt on one name through one relay in an hour: %v", err)
+	}
+	for i := 0; i < 3; i++ {
+		if err := reserve(fmt.Sprintf("n%d", i), fmt.Sprintf("tunnel:aa/198.51.100.%d", i+1)); err != nil {
+			t.Fatalf("name %d: %v", i, err)
+		}
+	}
+	if err := reserve("other", "tunnel:aa/198.51.100.9"); !errors.As(err, &sd) {
+		t.Fatalf("7th failure through one relay in a day: %v", err)
+	}
+	// a refused attempt reserves nothing
+	if n, _ := s.AuthFailures(ctx, "other", 0); n != 0 {
+		t.Fatalf("refused attempt counted: %d", n)
+	}
+	if _, err := s.ReserveAuthAttemptCapped(ctx, "other", "tunnel:aab/203.0.113.9", "tunnel:aab", now, per, all); !errors.As(err, &sd) {
+		t.Fatalf("relay aab's own 10 failures: %v", err)
+	}
+	if _, err := s.ReserveAuthAttemptCapped(ctx, "other", "tunnel:bb/203.0.113.1", "tunnel:bb", now, per, all); err != nil {
+		t.Fatalf("another relay: %v", err)
 	}
 }

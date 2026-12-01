@@ -7,11 +7,13 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
+	"ottermsg/server/internal/limits"
 	pb "ottermsg/server/internal/proto/otterv1"
 	"ottermsg/server/internal/service"
 )
@@ -113,7 +115,7 @@ func (s *session) dropTunnel(id uint64) { s.tmu.Lock(); delete(s.tunnels, id); s
 func (s *session) onTunnelFrame(f *pb.PeerFrame) {
 	switch k := f.Kind.(type) {
 	case *pb.PeerFrame_TunnelOpen:
-		s.acceptTunnel(k.TunnelOpen.Stream)
+		s.acceptTunnel(k.TunnelOpen.Stream, k.TunnelOpen.Source)
 	case *pb.PeerFrame_TunnelData:
 		t := s.tunnelByID(k.TunnelData.Stream)
 		if t == nil {
@@ -139,20 +141,38 @@ func (s *session) onTunnelFrame(f *pb.PeerFrame) {
 	}
 }
 
-// openTunnel (relaying side) starts a stream to the peer's in-process TLS endpoint.
-func (s *session) openTunnel() (*tunnel, error) {
+// tunnelFrom (target side) is a relayed stream's remote address: "tunnel:<hex peer>/<phone source>" when the
+// opener's source is one limits.Source yields for a public IPv4 address or IPv6 /64, else "tunnel:<hex peer>" (an
+// older relay, or a source we refuse: a hostile relay never names another relay's bucket or the overall one, D166).
+func tunnelFrom(peer []byte, source string) string {
+	return limits.TunnelKey(hex.EncodeToString(peer), source)
+}
+
+// openerSource (relaying side) is the phone's source sent in PeerTunnelOpen.source: limits.Source of its address,
+// none for loopback (REALITY's inner listener: every phone behind it is one source here too) or an unparsable one.
+func openerSource(remoteAddr string) string {
+	src := limits.Source(remoteAddr)
+	if src == "" || limits.IsLoopback(src) || strings.HasPrefix(src, limits.TunnelPrefix) {
+		return ""
+	}
+	return src
+}
+
+// openTunnel (relaying side) starts a stream to the peer's in-process TLS endpoint for a phone with the given source
+// (openerSource; "" = none).
+func (s *session) openTunnel(source string) (*tunnel, error) {
 	id := s.nextTunnel.Add(1)
 	t := s.addTunnel(id)
 	if t == nil {
 		return nil, errTunnelBusy
 	}
-	s.send(&pb.PeerFrame{Kind: &pb.PeerFrame_TunnelOpen{TunnelOpen: &pb.PeerTunnelOpen{Stream: id}}})
+	s.send(&pb.PeerFrame{Kind: &pb.PeerFrame_TunnelOpen{TunnelOpen: &pb.PeerTunnelOpen{Stream: id, Source: source}}})
 	return t, nil
 }
 
 // acceptTunnel (target side): only a peer marked no_backups may open one, only when this node is not marked
-// no_backups itself and serves the tunnel listener.
-func (s *session) acceptTunnel(id uint64) {
+// no_backups itself and serves the tunnel listener. source: the phone's source as the opener saw it (D166).
+func (s *session) acceptTunnel(id uint64, source string) {
 	ln := s.r.tln.Load()
 	why := ""
 	switch {
@@ -176,7 +196,7 @@ func (s *session) acceptTunnel(id uint64) {
 	}
 	a, b := net.Pipe()
 	go func() {
-		if !ln.offer(tunnelConn{Conn: a, from: "tunnel:" + hex.EncodeToString(s.peer)}) {
+		if !ln.offer(tunnelConn{Conn: a, from: tunnelFrom(s.peer, source)}) {
 			a.Close()
 		}
 	}()
@@ -272,8 +292,8 @@ type tunnelAddr string
 func (a tunnelAddr) Network() string { return "tunnel" }
 func (a tunnelAddr) String() string  { return string(a) }
 
-// tunnelConn reports the relaying node as its remote address ("tunnel:<hex node id>"): until a PROXY header
-// follow-up, every restore relayed by one node shares that node's restore-limit source (D105, owner answer).
+// tunnelConn reports the relayed phone as its remote address (tunnelFrom: "tunnel:<hex node id>/<phone source>", or
+// "tunnel:<hex node id>" for an older relay): each phone has its own limits, under the relay's 4× cap (D105, D166).
 type tunnelConn struct {
 	net.Conn
 	from string
@@ -387,7 +407,7 @@ func (r *Replicator) ServeTunnel(w http.ResponseWriter, req *http.Request) {
 	if err != nil {
 		return
 	}
-	t, err := s.openTunnel()
+	t, err := s.openTunnel(openerSource(req.RemoteAddr)) // the phone's own source on the target (D166)
 	if err != nil {
 		r.log.Info("tunnel refused", "peer", r.labelOf(to), "reason", err.Error())
 		c.Close(websocket.StatusTryAgainLater, "busy")

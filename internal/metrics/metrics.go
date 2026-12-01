@@ -60,6 +60,8 @@ type Snapshot struct {
 	TurnRelayed      int64            `json:"turn_relayed_bytes"`
 	Rejected         map[string]int64 `json:"rejected"`
 	Apps             []AppCount       `json:"apps"`
+	// backup blobs a node with no_backups keeps because a peer said "held" without proving it (D167)
+	HandoffWaiting int `json:"handoff_waiting"`
 	// map pieces for phones (M11, D141): answered, of them from the cache / the upstream / peers; cache size
 	TilesServed     int64 `json:"tiles_served"`
 	TilesCacheHits  int64 `json:"tiles_cache_hits"`
@@ -196,6 +198,9 @@ func (s Snapshot) Line() string {
 	line := fmt.Sprintf("peers=%d/%d lag=%s backlog=%d disk=%s free=%s sessions=%d push=%d/%d turn=%d rejected=%d tiles=%d/%d",
 		up, len(s.Peers), durS(lag), backlog, level, Size(s.DiskFree), s.Sessions, s.PushSent, s.PushFailed,
 		s.TurnAllocs, rej, s.TilesServed, s.TilesCacheHits)
+	if s.HandoffWaiting > 0 {
+		line += fmt.Sprintf(" handoff=waiting:%d", s.HandoffWaiting)
+	}
 	if a := s.AppsLine(); a != "" {
 		line += " apps=" + a
 	}
@@ -271,6 +276,8 @@ func (s Snapshot) Prometheus(w io.Writer) {
 	p.m("otter_tiles_upstream_total", "counter", "Map pieces fetched from the upstream for phones.", s.TilesUpstream)
 	p.m("otter_tiles_peer_total", "counter", "Map pieces fetched from peers for phones.", s.TilesPeer)
 	p.m("otter_tiles_cache_bytes", "gauge", "Bytes of map pieces in the disk cache.", s.TilesCacheBytes)
+	p.m("otter_handoff_waiting", "gauge", "Backup blobs a node with no_backups keeps until peers prove they hold them.",
+		int64(s.HandoffWaiting))
 	for _, a := range s.Apps {
 		v := "unknown"
 		if a.Version != 0 {

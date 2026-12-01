@@ -64,6 +64,7 @@ func (l *live) collect(ctx context.Context, now time.Time) metrics.Snapshot {
 		s.Peers = append(s.Peers, mp)
 	}
 	s.Apps = appCounts(ctx, l.a.st, now)
+	s.HandoffWaiting = l.repl.HandoffWaiting()
 	s.DiskFree, s.DiskTotal = l.a.svc.Disk.Usage()
 	s.DiskLevel, s.DiskFloor = l.a.svc.Disk.Level().String(), l.a.cfg.DiskFloorBytes
 	if l.pusher != nil {

@@ -2,7 +2,8 @@
 # One row per node: reachability, version, health, database counts (+ TURN allocations), disk, push, TURN relay
 # (on/off; "-" = no [turn] in node.toml, e.g. nodes below 0.8.0); then each node's last 5
 # connectivity log lines (otter-node netlog, 0.7.0+; older nodes print none); then each node's health line and
-# problems (otter-node status, 0.10.1+; older nodes get a note; the line ends with apps=phone:24×3,?×1;desktop:2×1 = accounts per
+# problems (otter-node status, 0.10.1+; older nodes get a note; a node with no_backups adds handoff=waiting:N = backups
+# kept until peers prove they hold them, D167; the line ends with apps=phone:24×3,?×1;desktop:2×1 = accounts per
 # app version, counts only, from the 0.20 nodes on). Exit 1 when a node is unreachable, not active,
 # fails the hello probe or reports a problem ("! " line). Usage: status.sh
 source "$(dirname "$0")/lib.sh"

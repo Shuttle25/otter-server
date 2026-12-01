@@ -33,6 +33,8 @@ type Replicator struct {
 	tln    atomic.Pointer[tunnelListener] // restore tunnel streams end here (D114); nil: tunnels refused
 	tlim   tunnelLimits                   // phones relayed by this node (D114)
 
+	hwaiting atomic.Int64 // backup blobs waiting on a proof of storage after the last handoff round (D167)
+
 	// Tiles answers peers' map piece requests (M11, D141); nil: every request is "missing". Set before Run.
 	Tiles      TileSource
 	lastTile   lastPeers   // key nil → the peer that last sent a good piece

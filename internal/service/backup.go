@@ -62,7 +62,8 @@ func (s *Service) currentBackup(ctx context.Context, username string) (*store.Ba
 	return b, &m, nil
 }
 
-// BackupAuth returns the KDF salt and parameters for a username; a stable fake salt when there is no backup. A name
+// BackupAuth returns the KDF salt and parameters for a username; a stable fake salt when there is no backup, and a
+// decoy's salt with the default numbers (D168). A name
 // shared after a clash returns only the candidates "name#tag" (D103): the phone tries each with the typed password.
 func (s *Service) BackupAuth(ctx context.Context, username string) (*pb.BackupAuthResponse, error) {
 	if s.NoBackups() { // D113: no backups at rest here; phones restore through a node abroad
@@ -81,6 +82,11 @@ func (s *Service) BackupAuth(ctx context.Context, username string) (*pb.BackupAu
 	}
 	if err != nil {
 		return nil, err
+	}
+	if m.Version == 0 { // a decoy (C20) answers the unknown-name numbers whatever it stores: a P1 decoy from a phone
+		// before 0.20.0 would otherwise mark a member once unknown names answer P2 (D168). Mapped here only; the
+		// stored record and its replication are unchanged.
+		return &pb.BackupAuthResponse{Salt: m.Salt, KdfMKib: DefaultKdfMKib, KdfT: DefaultKdfT, KdfP: DefaultKdfP}, nil
 	}
 	return &pb.BackupAuthResponse{Salt: m.Salt, KdfMKib: m.KdfMKib, KdfT: m.KdfT, KdfP: m.KdfP}, nil
 }

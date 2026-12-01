@@ -36,3 +36,19 @@ func TestTunnelAllowBoth(t *testing.T) {
 		}
 	}
 }
+
+// D166: while the relay's bucket is empty, invented phone sources add no per-phone buckets.
+func TestTunnelAllowBothNoKeyWhenCapped(t *testing.T) {
+	per, all := NewKeyed(0, 2), NewKeyed(0, 1)
+	if !AllowBoth(per, "tunnel:aa/1.2.3.4", all, "tunnel:aa") {
+		t.Fatal("first call refused")
+	}
+	for i := 0; i < 100; i++ {
+		if AllowBoth(per, "tunnel:aa/10.0.0."+string(rune('a'+i%26))+string(rune('a'+i/26)), all, "tunnel:aa") {
+			t.Fatal("past the relay's bucket")
+		}
+	}
+	if len(per.m) != 1 {
+		t.Fatalf("%d per-phone buckets", len(per.m))
+	}
+}

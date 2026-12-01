@@ -77,10 +77,29 @@ func (k *Keyed) Refund(key string) {
 	}
 }
 
+// Ready reports, without taking a token or creating a bucket, whether key's bucket has a token now.
+func (k *Keyed) Ready(key string) bool {
+	if k == nil || key == "" {
+		return true
+	}
+	now := time.Now()
+	if k.Now != nil {
+		now = k.Now()
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	b := k.m[key]
+	return b == nil || min(k.Burst, b.tokens+now.Sub(b.last).Seconds()*k.Rate) >= 1
+}
+
 // AllowBoth takes a token from per[key] and then from all[overall] (skipped when overall is ""). A request refused
 // by its own bucket takes nothing from the overall one, and one refused by the overall bucket gets its own token back,
-// so neither a flooding phone nor a busy relay uses up the other's budget (D166).
+// so neither a flooding phone nor a busy relay uses up the other's budget (D166). While the overall bucket is empty
+// the per-key bucket is not touched at all, so a relay inventing sources adds no buckets.
 func AllowBoth(per *Keyed, key string, all *Keyed, overall string) bool {
+	if overall != "" && !all.Ready(overall) {
+		return false
+	}
 	if !per.Allow(key) {
 		return false
 	}

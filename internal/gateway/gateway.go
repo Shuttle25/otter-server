@@ -26,6 +26,10 @@ const (
 	writeTimeout      = 10 * time.Second
 	// DefaultRequestsPerIP: requests per second of one source on client sessions, burst 10× (D116)
 	DefaultRequestsPerIP = 50
+	// publicPerMinute: unauthenticated (publicLimited) calls per minute of one source, burst the same (D116)
+	publicPerMinute = 20
+	// TunnelCap: a restore relay's overall key gets this many times each per-source limit (D166)
+	TunnelCap = 4
 )
 
 type Gateway struct {
@@ -60,12 +64,24 @@ type Gateway struct {
 
 func New(svc *service.Service, log *slog.Logger) *Gateway {
 	g := &Gateway{PingInterval: 30 * time.Second, PingTimeout: 60 * time.Second,
-		IPRequests: limits.NewKeyed(DefaultRequestsPerIP, 10*DefaultRequestsPerIP), IPPublic: limits.NewKeyed(20.0/60, 20),
 		UserWrites: limits.NewKeyed(1, 300), Rejected: &limits.Counters{}, ExemptLoopback: true,
-		TunnelRequests: limits.NewKeyed(4*DefaultRequestsPerIP, 4*10*DefaultRequestsPerIP), TunnelPublic: limits.NewKeyed(4*20.0/60, 4*20),
 		svc: svc, log: log, sessions: map[*session]struct{}{}}
+	g.SetRequestsPerIP(DefaultRequestsPerIP)
+	g.IPPublic, g.TunnelPublic = perSourceAndRelay(publicPerMinute/60.0, publicPerMinute)
 	svc.Notify = g
 	return g
+}
+
+// perSourceAndRelay builds a per-source bucket and its relay-wide bucket at TunnelCap× the same numbers (D166):
+// the only place either is derived, so the two cannot drift apart.
+func perSourceAndRelay(perSec, burst float64) (perSource, relay *limits.Keyed) {
+	return limits.NewKeyed(perSec, burst), limits.NewKeyed(TunnelCap*perSec, TunnelCap*burst)
+}
+
+// SetRequestsPerIP sets the request rate of one source (burst 10×, [limits] requests_per_ip, D116) and, with it, a
+// restore relay's overall request cap at TunnelCap× (D166). Call before serving.
+func (g *Gateway) SetRequestsPerIP(perSec float64) {
+	g.IPRequests, g.TunnelRequests = perSourceAndRelay(perSec, 10*perSec)
 }
 
 func (g *Gateway) snapshot() []*session {

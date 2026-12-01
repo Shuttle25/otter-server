@@ -389,9 +389,9 @@ func serve(ctx context.Context, a *app) error {
 	wcfg := wss.Config{Listen: a.cfg.WSS.Listen, Path: a.cfg.WSS.Path, TLSCert: a.cfg.WSS.TLSCert, TLSKey: a.cfg.WSS.TLSKey, SiteDir: a.cfg.WSS.SiteDir}
 	srv := wss.NewServer(wcfg, gw, replication.WithListener(repl, "wss"), http.HandlerFunc(repl.ServeTunnel))
 	// D116: per source IP on the public listener (clients, peers, tunnels, the decoy site). The REALITY inner server
-	// (loopback) and relayed restore streams (limited by the relay, keyed "tunnel:<relay>" in the gateway) are not wrapped.
-	rpi := float64(a.cfg.RequestsPerIP())
-	gw.IPRequests = limits.NewKeyed(rpi, 10*rpi)
+	// (loopback) and relayed restore streams are not wrapped: the gateway limits a relayed stream per phone
+	// ("tunnel:<relay>/<phone>") under a 4× cap for the whole relay ("tunnel:<relay>", D166).
+	gw.SetRequestsPerIP(float64(a.cfg.RequestsPerIP())) // the relay cap follows the configured rate
 	conns := &limits.Conns{PerIP: a.cfg.ConnsPerIP(), Rate: limits.NewKeyed(30.0/60, 20), Count: gw.Rejected, ExemptLoopback: true}
 	srv.Handler = conns.Wrap(srv.Handler)
 	errc := make(chan error, 2)

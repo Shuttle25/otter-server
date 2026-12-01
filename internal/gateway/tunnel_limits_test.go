@@ -99,3 +99,31 @@ func TestTunnelRequestsPerPhone(t *testing.T) {
 		t.Fatalf("counters %+v", gw.Rejected.Map())
 	}
 }
+
+// D166: the relay cap follows the configured per-source request rate (requests_per_ip): always 4×, never the default.
+func TestTunnelRequestCapFollowsConfiguredRate(t *testing.T) {
+	var from atomic.Value
+	n := startNodeWrapped(t, relayedFrom(&from), func(g *Gateway) {
+		g.SetRequestsPerIP(1) // burst 10 per phone, 40 per relay
+		frozen(g.IPRequests, g.TunnelRequests)
+	})
+	gw := n.svc.Notify.(*Gateway)
+	if gw.TunnelRequests.Rate != 4*gw.IPRequests.Rate || gw.TunnelRequests.Burst != 4*gw.IPRequests.Burst ||
+		gw.IPRequests.Burst != 10 || gw.TunnelPublic.Rate != 4*gw.IPPublic.Rate || gw.TunnelPublic.Burst != 4*gw.IPPublic.Burst {
+		t.Fatalf("buckets: requests %v/%v vs %v/%v, public %v/%v vs %v/%v", gw.IPRequests.Rate, gw.IPRequests.Burst,
+			gw.TunnelRequests.Rate, gw.TunnelRequests.Burst, gw.IPPublic.Rate, gw.IPPublic.Burst, gw.TunnelPublic.Rate, gw.TunnelPublic.Burst)
+	}
+	ok := 0
+	for p := 1; p <= 5; p++ {
+		from.Store("tunnel:00/198.51.100." + string(rune('0'+p)))
+		c := dial(t, n)
+		for i := 0; i < 12; i++ {
+			if st, msg := c.call("ping", &pb.Empty{}, nil); !tooMany(st, msg) {
+				ok++
+			}
+		}
+	}
+	if ok != 40 {
+		t.Fatalf("%d requests through one relay at 1/s per phone, want 40", ok)
+	}
+}

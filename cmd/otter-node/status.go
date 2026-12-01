@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -63,7 +64,7 @@ func (l *live) collect(ctx context.Context, now time.Time) metrics.Snapshot {
 		}
 		s.Peers = append(s.Peers, mp)
 	}
-	s.Apps = appCounts(ctx, l.a.st, now)
+	s.Apps = appCounts(ctx, l.a.st, l.a.log, now)
 	s.HandoffWaiting = l.repl.HandoffWaiting()
 	s.DiskFree, s.DiskTotal = l.a.svc.Disk.Usage()
 	s.DiskLevel, s.DiskFloor = l.a.svc.Disk.Level().String(), l.a.cfg.DiskFloorBytes
@@ -82,10 +83,12 @@ func (l *live) collect(ctx context.Context, now time.Time) metrics.Snapshot {
 	return s
 }
 
-// appCounts: accounts per client kind and app version, newest first; counts only (D165).
-func appCounts(ctx context.Context, st *store.Store, now time.Time) []metrics.AppCount {
+// appCounts: accounts per client kind and app version, newest first; counts only (D165). An error is logged, with no
+// user ids, and the snapshot goes out without the counts.
+func appCounts(ctx context.Context, st *store.Store, log *slog.Logger, now time.Time) []metrics.AppCount {
 	counts, err := st.AppVersionCounts(ctx, now.UnixMilli())
 	if err != nil {
+		log.Warn("app version counts", "err", err)
 		return nil
 	}
 	var out []metrics.AppCount

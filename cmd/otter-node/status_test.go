@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -39,7 +40,7 @@ func TestStatusLineApps(t *testing.T) {
 	add(pb.ClientKind_PHONE, 23)
 	add(pb.ClientKind_CLIENT_KIND_UNSPECIFIED, 0)
 	add(pb.ClientKind_DESKTOP, 2)
-	s := metrics.Snapshot{Version: "dev", AtMs: now.UnixMilli(), Apps: appCounts(ctx, st, now)}
+	s := metrics.Snapshot{Version: "dev", AtMs: now.UnixMilli(), Apps: appCounts(ctx, st, slog.Default(), now)}
 	if got, want := s.AppsLine(), "phone:24×3,23×1,?×1;desktop:2×1"; got != want {
 		t.Fatalf("apps %q, want %q", got, want)
 	}

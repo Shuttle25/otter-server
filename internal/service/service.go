@@ -23,6 +23,9 @@ import (
 const (
 	LowPrekeys   = 10
 	MaxClockSkew = 5 * time.Minute
+	// MaxReplicatedPrekeyAhead: a replicated PREKEYS record dated further ahead of the node's clock is kept as a
+	// record but cannot replace the signed/Kyber prekeys (D163).
+	MaxReplicatedPrekeyAhead = store.MaxReplicatedPrekeyAhead
 )
 
 // Notifier is implemented by the gateway.

@@ -160,7 +160,7 @@ func TestPrekeys(t *testing.T) {
 		SignedPrekey: &pb.SignedPreKey{Id: 1, PublicKey: []byte{1}, Signature: []byte{2}},
 		KyberPrekey:  &pb.SignedPreKey{Id: 1, PublicKey: []byte{3}, Signature: []byte{4}},
 		OneTime:      []*pb.OneTimePreKey{{Id: 10, PublicKey: []byte{5}, OwnerNode: me}, {Id: 11, PublicKey: []byte{6}, OwnerNode: other}}}
-	if err := apply(t, s, mkItem(t, pb.RecordType_PREKEYS, u, pk)); err != nil {
+	if err := apply(t, s, mkItemAt(t, pb.RecordType_PREKEYS, u, pk, 1000)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.TakePrekeys(ctx, u, 1, me)
@@ -181,7 +181,7 @@ func TestPrekeys(t *testing.T) {
 	pk2 := &pb.PreKeys{DeviceId: 1, RegistrationId: 42,
 		SignedPrekey: &pb.SignedPreKey{Id: 2, PublicKey: []byte{7}, Signature: []byte{8}},
 		OneTime:      []*pb.OneTimePreKey{{Id: 12, PublicKey: []byte{9}, OwnerNode: me}}}
-	if err := apply(t, s, mkItem(t, pb.RecordType_PREKEYS, u, pk2)); err != nil {
+	if err := apply(t, s, mkItemAt(t, pb.RecordType_PREKEYS, u, pk2, 2000)); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.TakePrekeys(ctx, u, 1, me)

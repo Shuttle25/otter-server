@@ -108,14 +108,15 @@ message PeerHoldsQuery {
   bytes record_key = 2;
 }
 
-// M17 (D167): proof of storage. The asker sends a nonce; the holder answers sha256(nonce || record bytes), or names the
-// record that superseded it.
+// M17 (D167): proof of storage. The asker sends a fresh nonce; the holder answers digest = sha256(nonce || blob
+// ciphertext), the persistent backup blob.
 message PeerProveQuery {
   uint64 req = 1;
   bytes record_key = 2;
-  bytes nonce = 3;
+  bytes nonce = 3; // 32 bytes
 }
 
+// digest and superseded_by are alternatives; both empty = not held.
 message PeerProve {
   uint64 req = 1;
   bytes digest = 2;

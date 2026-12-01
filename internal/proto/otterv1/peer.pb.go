@@ -1072,13 +1072,13 @@ func (x *PeerHoldsQuery) GetRecordKey() []byte {
 	return nil
 }
 
-// M17 (D167): proof of storage. The asker sends a nonce; the holder answers sha256(nonce || record bytes), or names the
-// record that superseded it.
+// M17 (D167): proof of storage. The asker sends a fresh nonce; the holder answers digest = sha256(nonce || blob
+// ciphertext), the persistent backup blob.
 type PeerProveQuery struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Req           uint64                 `protobuf:"varint,1,opt,name=req,proto3" json:"req,omitempty"`
 	RecordKey     []byte                 `protobuf:"bytes,2,opt,name=record_key,json=recordKey,proto3" json:"record_key,omitempty"`
-	Nonce         []byte                 `protobuf:"bytes,3,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	Nonce         []byte                 `protobuf:"bytes,3,opt,name=nonce,proto3" json:"nonce,omitempty"` // 32 bytes
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1134,6 +1134,7 @@ func (x *PeerProveQuery) GetNonce() []byte {
 	return nil
 }
 
+// digest and superseded_by are alternatives; both empty = not held.
 type PeerProve struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Req           uint64                 `protobuf:"varint,1,opt,name=req,proto3" json:"req,omitempty"`

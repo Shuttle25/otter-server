@@ -30,6 +30,14 @@ type Peer struct {
 	PingFailures int64  `json:"ping_failures"`
 }
 
+// AppCount: accounts whose last login came from this client ("phone", "desktop") and app version (0 = unknown). Counts
+// only (D165).
+type AppCount struct {
+	Client  string `json:"client"`
+	Version uint32 `json:"version"`
+	Count   int    `json:"count"`
+}
+
 type Snapshot struct {
 	Version          string           `json:"version"`
 	AtMs             int64            `json:"at_ms"`
@@ -51,6 +59,7 @@ type Snapshot struct {
 	TurnAllocs       int64            `json:"turn_allocations"`
 	TurnRelayed      int64            `json:"turn_relayed_bytes"`
 	Rejected         map[string]int64 `json:"rejected"`
+	Apps             []AppCount       `json:"apps"`
 	// map pieces for phones (M11, D141): answered, of them from the cache / the upstream / peers; cache size
 	TilesServed     int64 `json:"tiles_served"`
 	TilesCacheHits  int64 `json:"tiles_cache_hits"`
@@ -147,6 +156,25 @@ func (s Snapshot) Problems(now time.Time) []string {
 	return p
 }
 
+// AppsLine renders Apps as phone:24×3,23×1,?×1;desktop:2×1 (order as given; "" when there are none).
+func (s Snapshot) AppsLine() string {
+	var parts []string
+	last := ""
+	for _, a := range s.Apps {
+		v := "?"
+		if a.Version != 0 {
+			v = fmt.Sprint(a.Version)
+		}
+		if a.Client != last {
+			parts = append(parts, a.Client+":"+v+"×"+fmt.Sprint(a.Count))
+			last = a.Client
+		} else {
+			parts[len(parts)-1] += "," + v + "×" + fmt.Sprint(a.Count)
+		}
+	}
+	return strings.Join(parts, ";")
+}
+
 // Line is the one-line summary for deploy/status.sh.
 func (s Snapshot) Line() string {
 	up, backlog, lag := 0, int64(0), int64(0)
@@ -165,9 +193,13 @@ func (s Snapshot) Line() string {
 	if level == "" {
 		level = "unknown"
 	}
-	return fmt.Sprintf("peers=%d/%d lag=%s backlog=%d disk=%s free=%s sessions=%d push=%d/%d turn=%d rejected=%d tiles=%d/%d",
+	line := fmt.Sprintf("peers=%d/%d lag=%s backlog=%d disk=%s free=%s sessions=%d push=%d/%d turn=%d rejected=%d tiles=%d/%d",
 		up, len(s.Peers), durS(lag), backlog, level, Size(s.DiskFree), s.Sessions, s.PushSent, s.PushFailed,
 		s.TurnAllocs, rej, s.TilesServed, s.TilesCacheHits)
+	if a := s.AppsLine(); a != "" {
+		line += " apps=" + a
+	}
+	return line
 }
 
 type promWriter struct {
@@ -239,6 +271,14 @@ func (s Snapshot) Prometheus(w io.Writer) {
 	p.m("otter_tiles_upstream_total", "counter", "Map pieces fetched from the upstream for phones.", s.TilesUpstream)
 	p.m("otter_tiles_peer_total", "counter", "Map pieces fetched from peers for phones.", s.TilesPeer)
 	p.m("otter_tiles_cache_bytes", "gauge", "Bytes of map pieces in the disk cache.", s.TilesCacheBytes)
+	for _, a := range s.Apps {
+		v := "unknown"
+		if a.Version != 0 {
+			v = fmt.Sprint(a.Version)
+		}
+		p.m("otter_app_versions", "gauge", "Accounts by client kind and last reported app version (counts only).",
+			int64(a.Count), "client", a.Client, "version", v)
+	}
 	kinds := make([]string, 0, len(s.Rejected))
 	for k := range s.Rejected {
 		kinds = append(kinds, k)

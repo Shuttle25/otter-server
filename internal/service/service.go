@@ -238,6 +238,10 @@ func (s *Service) VerifyLogin(ctx context.Context, nonce []byte, req *pb.LoginRe
 	if !ed25519.Verify(u.AccountPub, keys.AuthMessage(s.NodeID, nonce, req.TsMs), req.Signature) {
 		return nil, fmt.Errorf("%w: bad signature", ErrUnauthorized)
 	}
+	// counts only (D165): a failure here never refuses a login, and the log line carries no account
+	if err := s.Store.RecordAppVersion(ctx, req.UserId, req.Client, req.AppVersion, s.Now().UnixMilli()); err != nil {
+		s.Log.Warn("app version not recorded", "err", err)
+	}
 	rid, inst, err := s.Store.DeviceInstall(ctx, req.UserId, req.DeviceId)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, err

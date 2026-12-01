@@ -24,6 +24,23 @@ func readVersion(dir string) uint64 {
 	return v
 }
 
+const minAppFile = "min_app_version"
+
+// MinAppVersion is the stored minimum app version (0 = none); every later manifest carries it until it changes.
+func MinAppVersion(dir string) uint32 {
+	b, err := os.ReadFile(filepath.Join(dir, minAppFile))
+	if err != nil {
+		return 0
+	}
+	v, _ := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 32)
+	return uint32(v)
+}
+
+// SetMinAppVersion stores the minimum app version for the next 'manifest sign'; 0 clears it (D165).
+func SetMinAppVersion(dir string, v uint32) error {
+	return os.WriteFile(filepath.Join(dir, minAppFile), []byte(fmt.Sprintf("%d\n", v)), 0o644)
+}
+
 // SignManifest builds a manifest from nodes.json with version+1, signs it with the network
 // key and writes manifest.bin (a serialized pb.Record).
 func SignManifest(dir string, pass []byte, now time.Time) (*pb.Record, error) {
@@ -45,7 +62,7 @@ func SignManifest(dir string, pass []byte, now time.Time) (*pb.Record, error) {
 	}
 	version := readVersion(dir) + 1
 	m := &pb.Manifest{Version: version, IssuedMs: now.UnixMilli(), NetworkPub: st.NetworkPub, Nodes: st.Nodes, NewsKeys: newsKeys,
-		FoundingMembers: founding, SigV1UntilMs: SigV1Until(dir)}
+		FoundingMembers: founding, SigV1UntilMs: SigV1Until(dir), MinAppVersion: MinAppVersion(dir)}
 	payload, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
 	if err != nil {
 		return nil, err

@@ -98,6 +98,9 @@ func (s *Store) Expire(ctx context.Context, now int64) (ExpireStats, error) {
 		if err := exec(&ignore, `DELETE FROM auth_failures WHERE at_ms < ?`, now-24*time.Hour.Milliseconds()); err != nil {
 			return err
 		}
+		if err := exec(&ignore, `DELETE FROM app_versions WHERE seen_ms < ?`, now-AppVersionMaxAgeMs); err != nil {
+			return err
+		}
 		if err := exec(&ignore, `DELETE FROM netlog WHERE last_ms < ?`, now-NetlogMaxAgeMs); err != nil {
 			return err
 		}

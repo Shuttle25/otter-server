@@ -726,3 +726,46 @@ func TestUserRekeyUnreachable(t *testing.T) {
 		t.Fatalf("marked started: %v", err)
 	}
 }
+
+func TestManifestSignMinApp(t *testing.T) {
+	t.Setenv("OTTER_ADMIN_PASSPHRASE", "a very long passphrase")
+	dir := t.TempDir()
+	var out bytes.Buffer
+	do := func(args ...string) string {
+		t.Helper()
+		out.Reset()
+		if err := run(append([]string{"--dir", dir}, args...), &out, strings.NewReader("")); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		return out.String()
+	}
+	min := func() uint32 {
+		raw, _ := os.ReadFile(filepath.Join(dir, "manifest.bin"))
+		var rec pb.Record
+		var body pb.RecordBody
+		var m pb.Manifest
+		if proto.Unmarshal(raw, &rec) != nil || proto.Unmarshal(rec.Body, &body) != nil || proto.Unmarshal(body.Payload, &m) != nil {
+			t.Fatal("manifest.bin does not parse")
+		}
+		return m.MinAppVersion
+	}
+	do("network", "init")
+	do("manifest", "sign")
+	if min() != 0 {
+		t.Fatalf("default min %d", min())
+	}
+	if o := do("manifest", "sign", "--min-app", "24"); min() != 24 || !strings.Contains(o, "min_app_version: 24") {
+		t.Fatalf("set: %d\n%s", min(), o)
+	}
+	do("manifest", "sign") // flag left out keeps it
+	if min() != 24 {
+		t.Fatalf("kept: %d", min())
+	}
+	if o := do("manifest", "show"); !strings.Contains(o, "min_app_version: 24") {
+		t.Fatalf("show: %s", o)
+	}
+	do("manifest", "sign", "--min-app", "0")
+	if min() != 0 {
+		t.Fatalf("cleared: %d", min())
+	}
+}

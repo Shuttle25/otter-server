@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -38,7 +39,7 @@ const usage = `usage: otter-admin [--dir DIR] <command>
   node add --label L --wss-host H [--ip A]... [--wss-port 27443] [--wss-path /p] [--cdn] [--push] [--plain]
   node list
   node remove --label L
-  manifest sign [--sig-v1-until RFC3339]   (once, after every node and phone runs 0.10.0: publish time + 48h)
+  manifest sign [--sig-v1-until RFC3339] [--min-app N]   (once, after every node and phone runs 0.10.0: publish time + 48h)
   manifest show [--file F]
   manifest publish [--via LABEL]... [--allow-plain]
   invite bootstrap [--ttl 168h]    (at most 720h)
@@ -420,8 +421,12 @@ func run(args []string, out io.Writer, in io.Reader) error {
 	case "manifest sign":
 		fs := flag.NewFlagSet("manifest sign", flag.ContinueOnError)
 		cut := fs.String("sig-v1-until", "", "RFC 3339 time: v1 record signatures stop being valid for records created after it (D110, once)")
+		minApp := fs.Int64("min-app", -1, "minimum app version phones must run (0 clears it; leave out to keep the current value)")
 		if err := fs.Parse(a[2:]); err != nil {
 			return err
+		}
+		if *minApp > math.MaxUint32 || (*minApp < 0 && *minApp != -1) {
+			return errors.New("--min-app must be 0 or a version number")
 		}
 		var cutAt time.Time
 		if *cut != "" {
@@ -448,6 +453,14 @@ func run(args []string, out io.Writer, in io.Reader) error {
 			}
 			fmt.Fprintf(out, "v1 signatures end at %s; this and every later manifest, invite, network record and announcement is signed v2.\n",
 				cutAt.UTC().Format(time.RFC3339))
+		}
+		if *minApp >= 0 {
+			if _, err := keys.ReadEncryptedKey(filepath.Join(*dir, "network.key.enc"), p); err != nil {
+				return err
+			}
+			if err := admin.SetMinAppVersion(*dir, uint32(*minApp)); err != nil {
+				return err
+			}
 		}
 		rec, err := admin.SignManifest(*dir, p, time.Now())
 		if err != nil {
@@ -542,6 +555,7 @@ func show(out io.Writer, dir string, rec *pb.Record) error {
 	}
 	b, _ := protojson.MarshalOptions{Multiline: true}.Marshal(&m)
 	fmt.Fprintf(out, "signature OK\n%s\n", b)
+	fmt.Fprintf(out, "min_app_version: %d\n", m.MinAppVersion)
 	if m.SigV1UntilMs != 0 {
 		fmt.Fprintf(out, "sig_v1_until: %s (records created after it need a v2 signature)\n",
 			time.UnixMilli(m.SigV1UntilMs).UTC().Format(time.RFC3339))

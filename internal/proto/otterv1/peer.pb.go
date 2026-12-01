@@ -1072,8 +1072,10 @@ func (x *PeerHoldsQuery) GetRecordKey() []byte {
 	return nil
 }
 
-// M17 (D167): proof of storage. The asker sends a fresh nonce; the holder answers digest = sha256(nonce || blob
-// ciphertext), the persistent backup blob.
+// M17 (D167): proof of storage. The asker sends a fresh nonce; the holder answers digest = sha256(nonce || prover
+// node id || blob ciphertext), the persistent backup blob. The prover node id is the raw 16-byte node id of the
+// answering node as authenticated by the peer session handshake: the holder always uses its own, the asker the id
+// of the peer it asked, so an answer relayed from another holder never matches.
 type PeerProveQuery struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Req           uint64                 `protobuf:"varint,1,opt,name=req,proto3" json:"req,omitempty"`

@@ -54,14 +54,14 @@ func (s *Service) DropBackupCopy(ctx context.Context, key []byte) error {
 // ProveNonceLen: the PeerProveQuery nonce is exactly this long (D167).
 const ProveNonceLen = 32
 
-// Prove answers PeerProveQuery (D167): SHA-256(nonce ‖ ciphertext) of a backup blob held here, else the newer signed
+// Prove answers PeerProveQuery (D167): SHA-256(nonce ‖ this node's id ‖ ciphertext) of a backup blob held here, else the newer signed
 // BACKUP_META that replaced it, else neither (not held). A node with no_backups never vouches, as in Holds. One full
 // read of the blob, chunk by chunk; the caller limits how many run at once.
 func (s *Service) Prove(ctx context.Context, key, nonce []byte) ([]byte, *pb.Record, error) {
 	if len(nonce) != ProveNonceLen || len(key) != 32 || s.NoBackups() {
 		return nil, nil, nil
 	}
-	d, err := s.BlobDigest(ctx, key, nonce)
+	d, err := s.BlobDigest(ctx, key, nonce, s.NodeID) // always our own id: a relayed answer names its real prover
 	if err != nil || d != nil {
 		return d, nil, err
 	}
@@ -69,13 +69,13 @@ func (s *Service) Prove(ctx context.Context, key, nonce []byte) ([]byte, *pb.Rec
 	return nil, rec, err
 }
 
-// BlobDigest: SHA-256(nonce ‖ ciphertext) of a backup blob held here completely, streamed from the chunk files; nil
-// when not held (D167).
-func (s *Service) BlobDigest(ctx context.Context, key, nonce []byte) ([]byte, error) {
+// BlobDigest: SHA-256(nonce ‖ prover ‖ ciphertext) of a backup blob held here completely, streamed from the chunk
+// files; nil when not held (D167). prover: the raw 16-byte node id of the node that proves.
+func (s *Service) BlobDigest(ctx context.Context, key, nonce, prover []byte) ([]byte, error) {
 	if s.Blobs == nil {
 		return nil, nil
 	}
-	return s.Store.BlobDigest(ctx, key, nonce, func(idx uint32) (io.ReadCloser, error) { return s.Blobs.Open(key, idx) })
+	return s.Store.BlobDigest(ctx, key, nonce, prover, func(idx uint32) (io.ReadCloser, error) { return s.Blobs.Open(key, idx) })
 }
 
 // VerifySupersession checks a PeerProve.superseded_by for the backup blob key held here (D167): a valid record

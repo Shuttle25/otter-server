@@ -51,6 +51,12 @@ func backupMetaPayload(version uint64, blob []byte, size int) *pb.BackupMeta {
 // putBackup uploads a persistent blob to nd as u's phone would, then publishes a BACKUP_META naming it.
 func putBackup(t *testing.T, nd *tnode, u *user, version uint64, data []byte, createdMs int64) (blob, meta []byte, rec *pb.Record) {
 	t.Helper()
+	return putBackupOn(t, []*tnode{nd}, u, version, data, createdMs)
+}
+
+// putBackupOn stores the same backup (records and chunks) on every node in nds.
+func putBackupOn(t *testing.T, nds []*tnode, u *user, version uint64, data []byte, createdMs int64) (blob, meta []byte, rec *pb.Record) {
+	t.Helper()
 	ctx := context.Background()
 	var hashes [][]byte
 	for off := 0; off < len(data); off += records.BlobChunkSize {
@@ -59,19 +65,21 @@ func putBackup(t *testing.T, nd *tnode, u *user, version uint64, data []byte, cr
 	}
 	bm := &pb.BlobMeta{Size: uint64(len(data)), ChunkSize: records.BlobChunkSize, ChunkSha256: hashes, Persistent: true}
 	brec := signAt(t, pb.RecordType_BLOB_META, u.id, bm, u.priv, time.Now().UnixMilli())
-	if _, err := nd.svc.CreateBlob(ctx, u.id, brec); err != nil {
-		t.Fatal(err)
-	}
 	blob = recordKeyOf(t, brec)
-	for i := range hashes {
-		off := i * records.BlobChunkSize
-		if err := nd.svc.PutChunk(ctx, u.id, blob, uint32(i), data[off:min(off+records.BlobChunkSize, len(data))]); err != nil {
+	rec = signAt(t, pb.RecordType_BACKUP_META, u.id, backupMetaPayload(version, blob, len(data)), u.priv, createdMs)
+	for _, nd := range nds {
+		if _, err := nd.svc.CreateBlob(ctx, u.id, brec); err != nil {
 			t.Fatal(err)
 		}
-	}
-	rec = signAt(t, pb.RecordType_BACKUP_META, u.id, backupMetaPayload(version, blob, len(data)), u.priv, createdMs)
-	if err := nd.svc.PublishBackup(ctx, u.id, rec); err != nil {
-		t.Fatal(err)
+		for i := range hashes {
+			off := i * records.BlobChunkSize
+			if err := nd.svc.PutChunk(ctx, u.id, blob, uint32(i), data[off:min(off+records.BlobChunkSize, len(data))]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := nd.svc.PublishBackup(ctx, u.id, rec); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return blob, recordKeyOf(t, rec), rec
 }
@@ -132,7 +140,8 @@ func peerConn(t *testing.T, m *mesh, from, to int, toInfo *pb.NodeInfo) *websock
 	return c
 }
 
-// proofRig: node a (no_backups) holds anna's backup blob; a fake peer under node b's identity answers a's queries.
+// proofRig: node a (no_backups) holds anna's backup blob; fake peers under other nodes' identities answer a's
+// queries (by default one, under node b's identity); real holder nodes keep the same backup.
 type proofRig struct {
 	t                  *testing.T
 	m                  *mesh
@@ -143,26 +152,56 @@ type proofRig struct {
 	metaRec            *pb.Record
 	logs               *syncBuf
 	mu                 sync.Mutex
-	answer             func(q *pb.PeerProveQuery) *pb.PeerProve // nil result: no answer (an older peer)
+	answer             func(q *pb.PeerProveQuery) *pb.PeerProve // node b's fake; nil result: no answer (an older peer)
 	queries            []*pb.PeerProveQuery
 	holdsQ             int
+	viaB, viaC         func(r *proofRig, q *pb.PeerProveQuery) *pb.PeerProve
 	metaCreated, nowMs int64
 }
 
 func newProofRig(t *testing.T, answer func(r *proofRig, q *pb.PeerProveQuery) *pb.PeerProve) *proofRig {
-	m := newMesh(t, 2, false)
+	return newProofRigN(t, 2, nil, map[int]func(r *proofRig, q *pb.PeerProveQuery) *pb.PeerProve{1: answer})
+}
+
+// newProofRigN: an n-node mesh, node 0 marked no_backups; holders also store anna's backup; fakes[i] answers a's
+// proof queries in a peer session under node i's identity (fakes[1] can be replaced with setAnswer).
+func newProofRigN(t *testing.T, n int, holders []int, fakes map[int]func(r *proofRig, q *pb.PeerProveQuery) *pb.PeerProve) *proofRig {
+	m := newMesh(t, n, false)
 	r := &proofRig{t: t, m: m, a: m.nodes[0], b: m.nodes[1], logs: &syncBuf{}}
 	r.a.repl.log = slog.New(slog.NewTextHandler(r.logs, nil))
-	r.answer = func(q *pb.PeerProveQuery) *pb.PeerProve { return answer(r, q) }
+	if f := fakes[1]; f != nil {
+		r.answer = func(q *pb.PeerProveQuery) *pb.PeerProve { return f(r, q) }
+	}
 	withBlobs(t, r.a)
 	aInfo := markNoBackups(t, m, 0, 0)
-	r.anna = m.register(0, "anna")
+	anna, entry := m.entry("anna")
+	r.anna = anna
+	nds := []*tnode{r.a}
+	inject(t, r.a, entry)
+	for _, i := range holders {
+		withBlobs(t, m.nodes[i])
+		inject(t, m.nodes[i], entry)
+		nds = append(nds, m.nodes[i])
+	}
 	r.data = make([]byte, records.BlobChunkSize+5000) // two chunks
 	rand.Read(r.data)
 	r.metaCreated = time.Now().UnixMilli() - 10_000
-	r.blob, r.meta, r.metaRec = putBackup(t, r.a, r.anna, 2, r.data, r.metaCreated)
+	r.blob, r.meta, r.metaRec = putBackupOn(t, nds, r.anna, 2, r.data, r.metaCreated)
+	for i, f := range fakes {
+		answer := func(q *pb.PeerProveQuery) *pb.PeerProve { return f(r, q) }
+		if i == 1 {
+			answer = nil // r.answer, replaceable
+		}
+		r.fake(i, aInfo, answer)
+	}
+	return r
+}
 
-	c := peerConn(t, m, 1, 0, aInfo)
+// fake runs a peer session to a under node i's identity: "held" to every holds query; proof queries go to answer
+// (nil: r.answer). An answer with Req set keeps it (a mismatched req), otherwise it gets the query's.
+func (r *proofRig) fake(i int, aInfo *pb.NodeInfo, answer func(q *pb.PeerProveQuery) *pb.PeerProve) {
+	t, m := r.t, r.m
+	c := peerConn(t, m, i, 0, aInfo)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() {
@@ -180,17 +219,50 @@ func newProofRig(t *testing.T, answer func(r *proofRig, q *pb.PeerProveQuery) *p
 			case *pb.PeerFrame_ProveQuery:
 				r.mu.Lock()
 				r.queries = append(r.queries, k.ProveQuery)
-				ans := r.answer
+				ans := answer
+				if ans == nil {
+					ans = r.answer
+				}
 				r.mu.Unlock()
 				if p := ans(k.ProveQuery); p != nil {
-					p.Req = k.ProveQuery.Req
+					if p.Req == 0 {
+						p.Req = k.ProveQuery.Req
+					}
 					writeFrame(ctx, c, &pb.PeerFrame{Kind: &pb.PeerFrame_Prove{Prove: p}})
 				}
 			}
 		}
 	}()
-	eventually(t, "a has the peer session", func() bool { return r.a.repl.reg.has(r.b.id) })
-	return r
+	id := m.nodes[i].id
+	eventually(t, "a has the peer session", func() bool { return r.a.repl.reg.has(id) })
+}
+
+// relayTo returns an answer that forwards a's proof query to the real node holder through a peer session under
+// node via's identity, and returns the holder's answer as its own.
+func (r *proofRig) relayTo(via, holder int) func(r *proofRig, q *pb.PeerProveQuery) *pb.PeerProve {
+	var c *websocket.Conn
+	var mu sync.Mutex
+	return func(r *proofRig, q *pb.PeerProveQuery) *pb.PeerProve {
+		mu.Lock()
+		defer mu.Unlock()
+		if c == nil {
+			c = peerConn(r.t, r.m, via, holder, nodeInfo(r.m, holder))
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := writeFrame(ctx, c, &pb.PeerFrame{Kind: &pb.PeerFrame_ProveQuery{ProveQuery: q}}); err != nil {
+			return nil
+		}
+		for {
+			f, _, err := readFrame(ctx, c)
+			if err != nil {
+				return nil
+			}
+			if p := f.GetProve(); p != nil && p.Req == q.Req {
+				return &pb.PeerProve{Digest: p.Digest, SupersededBy: p.SupersededBy}
+			}
+		}
+	}
 }
 
 func nodeInfo(m *mesh, i int) *pb.NodeInfo {
@@ -232,9 +304,11 @@ func (r *proofRig) kept() bool {
 	return p && held && !gone
 }
 
-func (r *proofRig) honestDigest(q *pb.PeerProveQuery) []byte {
+// honestDigest: what node prover answers when it holds the bytes (D167: nonce ‖ prover node id ‖ ciphertext).
+func (r *proofRig) honestDigest(q *pb.PeerProveQuery, prover []byte) []byte {
 	h := sha256.New()
 	h.Write(q.Nonce)
+	h.Write(prover)
 	h.Write(r.data)
 	return h.Sum(nil)
 }
@@ -271,7 +345,7 @@ func TestHandoffLyingPeerKeepsCopy(t *testing.T) {
 	}
 	// the right digest, but for an earlier nonce (a replay) is no proof either
 	old := qs[0]
-	r.setAnswer(func(q *pb.PeerProveQuery) *pb.PeerProve { return &pb.PeerProve{Digest: r.honestDigest(old)} })
+	r.setAnswer(func(q *pb.PeerProveQuery) *pb.PeerProve { return &pb.PeerProve{Digest: r.honestDigest(old, r.b.id)} })
 	r.round()
 	if !r.kept() {
 		t.Fatal("a replayed digest dropped the copy")
@@ -285,7 +359,7 @@ func TestHandoffLyingPeerKeepsCopy(t *testing.T) {
 // off as before (PeerHolds only, D113).
 func TestHandoffHonestPeerDeletes(t *testing.T) {
 	r := newProofRig(t, func(r *proofRig, q *pb.PeerProveQuery) *pb.PeerProve {
-		return &pb.PeerProve{Digest: r.honestDigest(q)}
+		return &pb.PeerProve{Digest: r.honestDigest(q, r.b.id)}
 	})
 	r.round()
 	if r.kept() {
@@ -446,7 +520,7 @@ func TestProveAnswers(t *testing.T) {
 	data := make([]byte, 2*records.BlobChunkSize+10)
 	rand.Read(data)
 	blob, _, _ := putBackup(t, p.b, p.anna, 1, data, time.Now().UnixMilli()-1000)
-	want := sha256.Sum256(append(append([]byte{}, nonce...), data...))
+	want := sha256.Sum256(append(append(append([]byte{}, nonce...), p.b.id...), data...))
 	if a := p.prove(t, blob, nonce); !bytes.Equal(a.Digest, want[:]) || a.SupersededBy != nil {
 		t.Fatalf("digest %x, want %x", a.Digest, want)
 	}
@@ -495,5 +569,103 @@ func TestProveOneAtATimePerSession(t *testing.T) {
 	}
 	if a := p.prove(t, blob, nonce); len(a.Digest) != 32 {
 		t.Fatal("the slot was not released")
+	}
+}
+
+// D167 relay attack: b holds nothing, forwards our query to c (an honest holder) and returns c's answer as its own.
+// c's digest names c, we expect one naming b: no match, so b never counts and the copy stays although c alone
+// proves (need = 2).
+func TestHandoffRelayingPeerKeepsCopy(t *testing.T) {
+	r := newProofRigN(t, 4, []int{2}, map[int]func(*proofRig, *pb.PeerProveQuery) *pb.PeerProve{
+		1: (*proofRig).relayB, 2: (*proofRig).relayC})
+	r.round()
+	if !r.kept() {
+		t.Fatal("a relayed proof made the node drop its copy")
+	}
+	if n := len(r.proveQueries()); n != 2 {
+		t.Fatalf("%d proof queries, want 2 (b and c)", n)
+	}
+	// exactly one failure, the relay's: c's own (forwarded) proof is good, so only b's relayed answer fails
+	if n := strings.Count(r.logs.String(), "handoff: proof failed"); n != 1 || !strings.Contains(r.logs.String(), "wrong digest") {
+		t.Fatalf("want one 'wrong digest' failure (the relay), got %d:\n%s", n, r.logs.String())
+	}
+	if n := r.a.repl.HandoffWaiting(); n != 1 {
+		t.Fatalf("handoff waiting %d, want 1", n)
+	}
+}
+
+// relayB: b's fake forwards to the real holder c through a session under d's identity; relayC: c's fake forwards to
+// the real c through a session under b's identity (an honest answer: it names c, and we asked c).
+func (r *proofRig) relayB(q *pb.PeerProveQuery) *pb.PeerProve {
+	r.mu.Lock()
+	if r.viaB == nil {
+		r.viaB = r.relayTo(3, 2)
+	}
+	f := r.viaB
+	r.mu.Unlock()
+	return f(r, q)
+}
+
+func (r *proofRig) relayC(q *pb.PeerProveQuery) *pb.PeerProve {
+	r.mu.Lock()
+	if r.viaC == nil {
+		r.viaC = r.relayTo(1, 2)
+	}
+	f := r.viaC
+	r.mu.Unlock()
+	return f(r, q)
+}
+
+// Two confirmations needed (D113): one honest proof and one lie keep the copy.
+func TestHandoffOneHonestOneLiarKeeps(t *testing.T) {
+	r := newProofRigN(t, 3, nil, map[int]func(*proofRig, *pb.PeerProveQuery) *pb.PeerProve{
+		1: func(r *proofRig, q *pb.PeerProveQuery) *pb.PeerProve {
+			return &pb.PeerProve{Digest: r.honestDigest(q, r.b.id)}
+		},
+		2: func(r *proofRig, q *pb.PeerProveQuery) *pb.PeerProve {
+			d := make([]byte, 32)
+			rand.Read(d)
+			return &pb.PeerProve{Digest: d}
+		},
+	})
+	r.round()
+	if !r.kept() {
+		t.Fatal("one proof of two needed dropped the copy")
+	}
+	if n := len(r.proveQueries()); n != 2 {
+		t.Fatalf("%d proof queries, want 2", n)
+	}
+	// both honest: handed off (the rig itself is sound)
+	r2 := newProofRigN(t, 3, nil, map[int]func(*proofRig, *pb.PeerProveQuery) *pb.PeerProve{
+		1: func(r *proofRig, q *pb.PeerProveQuery) *pb.PeerProve {
+			return &pb.PeerProve{Digest: r.honestDigest(q, r.b.id)}
+		},
+		2: func(r *proofRig, q *pb.PeerProveQuery) *pb.PeerProve {
+			return &pb.PeerProve{Digest: r.honestDigest(q, r.m.nodes[2].id)}
+		},
+	})
+	r2.round()
+	if r2.kept() {
+		t.Fatalf("two honest proofs did not hand off:\n%s", r2.logs.String())
+	}
+}
+
+// An answer under another req id is no answer to our query: ignored, the query times out, the copy stays.
+func TestHandoffMismatchedReqIgnored(t *testing.T) {
+	old := handoffProofTimeout
+	handoffProofTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { handoffProofTimeout = old })
+	r := newProofRig(t, func(r *proofRig, q *pb.PeerProveQuery) *pb.PeerProve {
+		return &pb.PeerProve{Req: q.Req + 1000, Digest: r.honestDigest(q, r.b.id)}
+	})
+	r.round()
+	if !r.kept() {
+		t.Fatal("an answer to another req made the node drop its copy")
+	}
+	if !strings.Contains(r.logs.String(), "no answer") {
+		t.Fatalf("want a 'no answer' failure:\n%s", r.logs.String())
+	}
+	if n := r.a.repl.HandoffWaiting(); n != 1 {
+		t.Fatalf("handoff waiting %d, want 1", n)
 	}
 }

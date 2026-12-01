@@ -111,7 +111,9 @@ func (r *Replicator) proved(ctx context.Context, s *session, key []byte) (bool, 
 	case err != nil:
 		return false, "no answer: " + err.Error()
 	case len(p.Digest) > 0:
-		want, err := r.svc.BlobDigest(ctx, key, nonce)
+		// the id of the peer we asked, authenticated by the session handshake: a peer that relays another
+		// holder's answer returns a digest naming that holder, which never matches (D167)
+		want, err := r.svc.BlobDigest(ctx, key, nonce, s.peer)
 		if err != nil || len(want) == 0 {
 			return false, fmt.Sprintf("own copy unreadable: %v", err)
 		}

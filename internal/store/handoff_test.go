@@ -116,7 +116,7 @@ func TestHoldsSuperseded(t *testing.T) {
 	}
 }
 
-// BlobDigest (D167) hashes the nonce, then every chunk in order, read through open one chunk at a time; a blob not
+// BlobDigest (D167) hashes the nonce, the prover's node id, then every chunk in order, read through open one chunk at a time; a blob not
 // held completely here, or not a backup, has no digest.
 func TestHandoffBlobDigest(t *testing.T) {
 	s, _ := open(t)
@@ -134,34 +134,40 @@ func TestHandoffBlobDigest(t *testing.T) {
 		return io.NopCloser(bytes.NewReader(c)), nil
 	}
 	nonce := bytes.Repeat([]byte{7}, 32)
+	prover := bytes.Repeat([]byte{6}, 16) // the proving node's id
 	s.MarkChunk(ctx, blob, 0)
-	if d, err := s.BlobDigest(ctx, blob, nonce, open); err != nil || d != nil {
+	if d, err := s.BlobDigest(ctx, blob, nonce, prover, open); err != nil || d != nil {
 		t.Fatalf("digest of an incomplete blob: %x %v", d, err)
 	}
 	s.MarkChunk(ctx, blob, 1)
-	d, err := s.BlobDigest(ctx, blob, nonce, open)
+	d, err := s.BlobDigest(ctx, blob, nonce, prover, open)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := sha256.New()
 	h.Write(nonce)
+	h.Write(prover)
 	h.Write(chunks[0])
 	h.Write(chunks[1])
 	if !bytes.Equal(d, h.Sum(nil)) {
-		t.Fatalf("digest %x, want SHA-256(nonce ‖ ciphertext) %x", d, h.Sum(nil))
+		t.Fatalf("digest %x, want SHA-256(nonce ‖ prover ‖ ciphertext) %x", d, h.Sum(nil))
 	}
 	if len(opened) != 2 || opened[0] != 0 || opened[1] != 1 {
 		t.Fatalf("chunks opened %v, want [0 1]", opened)
 	}
 	other := bytes.Repeat([]byte{8}, 32)
-	if d2, _ := s.BlobDigest(ctx, blob, other, open); bytes.Equal(d2, d) {
+	if d2, _ := s.BlobDigest(ctx, blob, other, prover, open); bytes.Equal(d2, d) {
 		t.Fatal("the digest does not depend on the nonce")
 	}
+	opened = nil
+	if d2, _ := s.BlobDigest(ctx, blob, nonce, r16(), open); d2 == nil || bytes.Equal(d2, d) {
+		t.Fatal("the digest does not name its prover (D167)")
+	}
 	delete(chunks, 1) // the row says held, the file is gone
-	if d, err := s.BlobDigest(ctx, blob, nonce, open); err != nil || d != nil {
+	if d, err := s.BlobDigest(ctx, blob, nonce, prover, open); err != nil || d != nil {
 		t.Fatalf("digest with a chunk file missing: %x %v", d, err)
 	}
-	if d, err := s.BlobDigest(ctx, r16(), nonce, open); err != nil || d != nil {
+	if d, err := s.BlobDigest(ctx, r16(), nonce, prover, open); err != nil || d != nil {
 		t.Fatalf("digest of an unknown key: %x %v", d, err)
 	}
 }

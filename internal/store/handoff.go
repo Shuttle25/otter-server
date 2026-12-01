@@ -100,10 +100,11 @@ func (s *Store) BlobPersistent(ctx context.Context, key []byte) (bool, error) {
 	return p, err
 }
 
-// BlobDigest answers PeerProveQuery (D167): SHA-256(nonce ‖ ciphertext) of a backup blob held here completely, the
-// chunks streamed in order through open (one chunk file open at a time, never the whole blob in memory). nil when the
+// BlobDigest answers PeerProveQuery (D167): SHA-256(nonce ‖ prover ‖ ciphertext) of a backup blob held here
+// completely, prover being the raw 16-byte node id of the node that proves (so an answer relayed from another holder
+// never matches), the chunks streamed in order through open (one chunk file open at a time, never the whole blob in memory). nil when the
 // blob is not a persistent blob held completely here, or a chunk file is missing.
-func (s *Store) BlobDigest(ctx context.Context, key, nonce []byte, open func(idx uint32) (io.ReadCloser, error)) ([]byte, error) {
+func (s *Store) BlobDigest(ctx context.Context, key, nonce, prover []byte, open func(idx uint32) (io.ReadCloser, error)) ([]byte, error) {
 	var chunks, have int64
 	err := s.r.QueryRowContext(ctx, `SELECT b.chunks, (SELECT COUNT(*) FROM blob_chunks c WHERE c.blob_key=b.blob_key)
 		FROM blobs b WHERE b.blob_key=? AND b.persistent=1`, key).Scan(&chunks, &have)
@@ -118,6 +119,7 @@ func (s *Store) BlobDigest(ctx context.Context, key, nonce []byte, open func(idx
 	}
 	h := sha256.New()
 	h.Write(nonce)
+	h.Write(prover)
 	for i := int64(0); i < chunks; i++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err

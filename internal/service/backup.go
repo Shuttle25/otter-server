@@ -16,10 +16,10 @@ import (
 	"ottermsg/server/internal/store"
 )
 
-// Restore authentication (D51, D105).
+// Restore authentication (D51, D105). Unknown names answer Argon2 profile 2, the phones' current profile (D168).
 const (
-	DefaultKdfMKib     = 65536
-	DefaultKdfT        = 3
+	DefaultKdfMKib     = 131072
+	DefaultKdfT        = 4
 	DefaultKdfP        = 1
 	MaxPersistentBlobs = 3 // live backup blobs per user (D50)
 )

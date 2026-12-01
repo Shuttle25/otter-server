@@ -20,7 +20,7 @@ var (
 	errTilesBusy = fmt.Errorf("%w: map pieces busy", service.ErrRetryLater)
 	// throttled hardest: no login needed, so a stranger can call them (D116). ping and manifest.get are cheap reads.
 	publicLimited = map[string]bool{"register": true, "auth.login": true, "backup.auth": true, "backup.fetch": true,
-		"manifest.publish": true, "news.publish": true, "network.publish": true, "admin.users": true}
+		"manifest.publish": true, "news.publish": true, "network.publish": true, "admin.users": true, "admin.first_seen": true}
 	// per-user write budget (Task 63)
 	userWrites = map[string]bool{"msg.send": true, "prekeys.upload": true, "invite.create": true, "push.register": true,
 		"directory.update": true, "backup.publish": true, "blob.create": true,
@@ -50,7 +50,7 @@ func (s *session) limit(method string) error {
 
 var public = map[string]bool{"ping": true, "manifest.get": true, "manifest.publish": true, "register": true,
 	"auth.login": true, "backup.auth": true, "backup.fetch": true, "news.publish": true,
-	"network.publish": true, "admin.users": true}
+	"network.publish": true, "admin.users": true, "admin.first_seen": true}
 
 func status(err error) pb.Status {
 	switch {
@@ -199,6 +199,23 @@ func (s *session) dispatch(ctx context.Context, req *pb.Request) (proto.Message,
 			return nil, err
 		}
 		return &pb.RecordBatch{Records: recs}, nil
+	case "admin.first_seen": // when this node first saw each account (D169); same admin signature as admin.users
+		var r pb.AdminRequest
+		if err := decode(req.Body, &r); err != nil {
+			return nil, err
+		}
+		if err := svc.VerifyAdmin(s.nonce, &r); err != nil {
+			return nil, err
+		}
+		fs, err := svc.Store.FirstSeen(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := &pb.FirstSeenList{}
+		for u, ms := range fs {
+			out.Entries = append(out.Entries, &pb.FirstSeen{UserId: []byte(u), FirstSeenMs: ms})
+		}
+		return out, nil
 	case "news.publish":
 		var r pb.RecordRequest
 		if err := decode(req.Body, &r); err != nil {

@@ -33,6 +33,12 @@ type Member struct {
 	// D111: RekeyedTo is the account that replaced this one (winning REKEY; this one is revoked), RekeyedFrom the
 	// account this one replaced (admitted by that REKEY without an invite chain).
 	RekeyedTo, RekeyedFrom []byte
+	// D169 inputs for Flags: who signed this account's invite and when (from the entry's own INVITE record; 0 if
+	// none), and when this account was revoked / lost the right to invite (created_ms of the network's record; 0 if not).
+	InvitedBy       []byte
+	InviteCreatedMs int64
+	RevokedMs       int64
+	RightsOffMs     int64
 }
 
 func (m Member) Tag() string { return m.Username + "#" + hex.EncodeToString(m.UserID[:4]) }
@@ -54,11 +60,13 @@ func Members(batch []*pb.Record, netPub ed25519.PublicKey, founding [][]byte, v1
 	netID := keys.ID16(netPub)
 	entries := map[string]entry{}
 	type rights struct {
-		v   uint64
-		can bool
+		v       uint64
+		can     bool
+		created int64
 	}
 	rs := map[string]rights{}
 	revoked := map[string]string{}
+	revokedMs := map[string]int64{} // earliest valid REVOCATION per account
 	type rekey struct {
 		nw      []byte
 		created int64
@@ -100,6 +108,9 @@ func Members(batch []*pb.Record, netPub ed25519.PublicKey, founding [][]byte, v1
 				var v pb.Revocation
 				if proto.Unmarshal(b.Payload, &v) == nil {
 					revoked[string(v.UserId)] = v.Reason
+					if cur, ok := revokedMs[string(v.UserId)]; !ok || b.CreatedMs < cur {
+						revokedMs[string(v.UserId)] = b.CreatedMs
+					}
 				}
 				continue
 			}
@@ -107,7 +118,7 @@ func Members(batch []*pb.Record, netPub ed25519.PublicKey, founding [][]byte, v1
 			if proto.Unmarshal(b.Payload, &v) == nil {
 				cur, ok := rs[string(v.UserId)]
 				if !ok || v.Version > cur.v || (v.Version == cur.v && !v.CanInvite) {
-					rs[string(v.UserId)] = rights{v.Version, v.CanInvite}
+					rs[string(v.UserId)] = rights{v.Version, v.CanInvite, b.CreatedMs}
 				}
 			}
 		}
@@ -144,14 +155,19 @@ func Members(batch []*pb.Record, netPub ed25519.PublicKey, founding [][]byte, v1
 			Admitted: admitted[id], Founding: isFounding[id], CanInvite: true}
 		if r, ok := rs[id]; ok {
 			m.CanInvite, m.RightsVersion = r.can, r.v
+			if !r.can {
+				m.RightsOffMs = r.created
+			}
 		}
 		m.Reason, m.Revoked = revoked[id]
+		m.RevokedMs = revokedMs[id]
 		if k, ok := rekeys[id]; ok {
 			m.RekeyedTo = k.nw
 			if !m.Revoked {
-				m.Reason, m.Revoked = "rekey", true
+				m.Reason, m.Revoked, m.RevokedMs = "rekey", true, k.created
 			}
 		}
+		m.InvitedBy, m.InviteCreatedMs = inviteOf(en.e)
 		m.RekeyedFrom = rekeyedFrom[id]
 		out = append(out, m)
 	}
@@ -159,6 +175,40 @@ func Members(batch []*pb.Record, netPub ed25519.PublicKey, founding [][]byte, v1
 		return out[i].Username < out[j].Username ||
 			(out[i].Username == out[j].Username && bytes.Compare(out[i].UserID, out[j].UserID) < 0)
 	})
+	return out
+}
+
+// inviteOf reads who signed the entry's INVITE record and when (not verified here; chainOK does that). nil, 0 if none.
+func inviteOf(e *pb.DirectoryEntry) ([]byte, int64) {
+	var rec pb.Record
+	var b pb.RecordBody
+	if len(e.InviteRecord) == 0 || proto.Unmarshal(e.InviteRecord, &rec) != nil || proto.Unmarshal(rec.Body, &b) != nil ||
+		b.Type != pb.RecordType_INVITE {
+		return nil, 0
+	}
+	return b.Author, b.CreatedMs
+}
+
+// sevenDaysMs: an invite used later than this after it was made is flagged (D169).
+const sevenDaysMs = int64(7 * 24 * time.Hour / time.Millisecond)
+
+// Flags are the D169 warnings for one member: m's invite, its inviter (zero Member when the network signed it or
+// the inviter is unknown) and the earliest time any node saw m's entry (first_seen_ms, the node's clock; 0 = none,
+// as for accounts from before 0.14.0 or an old node: never flagged). Flags only warn; 'user revoke' decides.
+func Flags(m Member, inviter Member, firstSeenMs int64) []string {
+	if firstSeenMs <= 0 || m.InviteCreatedMs <= 0 {
+		return nil
+	}
+	var out []string
+	for _, w := range []int64{inviter.RevokedMs, inviter.RightsOffMs} {
+		if w > 0 && m.InviteCreatedMs < w && w <= firstSeenMs {
+			out = append(out, "⚠ invite predates inviter's revocation")
+			break
+		}
+	}
+	if firstSeenMs-m.InviteCreatedMs > sevenDaysMs {
+		out = append(out, "⚠ invite used late")
+	}
 	return out
 }
 

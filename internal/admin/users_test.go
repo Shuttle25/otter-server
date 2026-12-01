@@ -185,3 +185,83 @@ func TestSavedRightsVersion(t *testing.T) {
 		t.Fatalf("saved: %d", v)
 	}
 }
+
+const day = int64(24 * time.Hour / time.Millisecond)
+
+func TestFlagPredatesRevocation(t *testing.T) {
+	inviter := Member{Revoked: true, RevokedMs: 1000 * day}
+	m := Member{InviteCreatedMs: 999 * day}
+	if f := Flags(m, inviter, 1000*day+1); len(f) != 1 || f[0] != "⚠ invite predates inviter's revocation" {
+		t.Fatalf("flags: %q", f)
+	}
+	if f := Flags(m, inviter, 1000*day); len(f) != 1 { // equal: still flagged (≤)
+		t.Fatalf("flags at equal time: %q", f)
+	}
+	if f := Flags(m, inviter, 1000*day-1); len(f) != 0 { // used before the revocation: fine
+		t.Fatalf("used before: %q", f)
+	}
+	if f := Flags(Member{InviteCreatedMs: 1001 * day}, inviter, 1001*day+1); len(f) != 0 { // created after: not this flag
+		t.Fatalf("created after: %q", f)
+	}
+	// rights withdrawal counts the same
+	w := Member{RightsOffMs: 1000 * day}
+	if f := Flags(m, w, 1000*day+5); len(f) != 1 {
+		t.Fatalf("rights: %q", f)
+	}
+}
+
+func TestFlagUsedLate(t *testing.T) {
+	m := Member{InviteCreatedMs: 100 * day}
+	if f := Flags(m, Member{}, 107*day); len(f) != 0 {
+		t.Fatalf("exactly 7 days: %q", f)
+	}
+	if f := Flags(m, Member{}, 107*day+1); len(f) != 1 || f[0] != "⚠ invite used late" {
+		t.Fatalf("flags: %q", f)
+	}
+}
+
+func TestNoFirstSeenNoFlag(t *testing.T) {
+	inviter := Member{Revoked: true, RevokedMs: 10}
+	if f := Flags(Member{InviteCreatedMs: 1}, inviter, 0); len(f) != 0 {
+		t.Fatalf("no first_seen: %q", f)
+	}
+	if f := Flags(Member{}, inviter, 1000*day); len(f) != 0 { // no invite time known
+		t.Fatalf("no invite: %q", f)
+	}
+}
+
+// Members records the invite time, the inviter and when its rights/account were withdrawn.
+func TestMembersFillFlagInputs(t *testing.T) {
+	netPub, netPriv, _ := ed25519.GenerateKey(nil)
+	netID := keys.ID16(netPub)
+	apub, apriv, _ := ed25519.GenerateKey(nil)
+	aid := keys.ID16(apub)
+	ae := &pb.DirectoryEntry{UserId: aid, Username: "anna", AccountPub: apub, Version: 1}
+	secret := bytes.Repeat([]byte("b"), 32)
+	inv, _ := records.InvitePayload(secret, time.Now().Add(time.Hour).UnixMilli())
+	bpub, bpriv, _ := ed25519.GenerateKey(nil)
+	bid := keys.ID16(bpub)
+	be := &pb.DirectoryEntry{UserId: bid, Username: "boris", AccountPub: bpub, Version: 1}
+	invRec := signed(t, pb.RecordType_INVITE, aid, inv, apriv)
+	if err := records.Redeem(be, invRec, secret); err != nil {
+		t.Fatal(err)
+	}
+	var ib pb.RecordBody
+	proto.Unmarshal(invRec.Body, &ib)
+	rev := signed(t, pb.RecordType_REVOCATION, netID, &pb.Revocation{UserId: aid, Reason: "x"}, netPriv)
+	var rb pb.RecordBody
+	proto.Unmarshal(rev.Body, &rb)
+	ms := Members([]*pb.Record{signed(t, pb.RecordType_DIRECTORY_ENTRY, aid, ae, apriv),
+		signed(t, pb.RecordType_DIRECTORY_ENTRY, bid, be, bpriv), rev}, netPub, [][]byte{aid}, 0)
+	var a, b Member
+	for _, m := range ms {
+		if m.Username == "anna" {
+			a = m
+		} else {
+			b = m
+		}
+	}
+	if b.InviteCreatedMs != ib.CreatedMs || !bytes.Equal(b.InvitedBy, aid) || a.RevokedMs != rb.CreatedMs || a.RevokedMs == 0 {
+		t.Fatalf("anna %+v boris %+v", a, b)
+	}
+}

@@ -791,33 +791,7 @@ func userCmd(out io.Writer, in io.Reader, dir, sub string, args []string) error 
 		return lastErr
 	}
 	if sub == "list" {
-		tags := map[string]string{}
-		for _, m := range ms {
-			tags[string(m.UserID)] = m.Tag()
-		}
-		tagOf := func(id []byte) string {
-			if t, ok := tags[string(id)]; ok {
-				return t
-			}
-			return fmt.Sprintf("%x (no entry yet)", id)
-		}
-		for _, m := range ms {
-			state := "active"
-			if m.Revoked {
-				state = "revoked: " + m.Reason
-			}
-			if m.RekeyedTo != nil {
-				state += ", re-keyed → " + tagOf(m.RekeyedTo)
-			}
-			if m.RekeyedFrom != nil {
-				state += " (admitted by REKEY of " + tagOf(m.RekeyedFrom) + ")"
-			}
-			if !m.Admitted {
-				state += " (not admitted: no invite chain; 'user found' if it predates 0.9.3)"
-			}
-			fmt.Fprintf(out, "%-24s %x  invite=%-5v founding=%-5v v%d  %s  «%s»\n", m.Tag(), m.UserID, m.CanInvite, m.Founding,
-				m.RightsVersion, state, m.Display)
-		}
+		printMembers(out, ms, fetchFirstSeen(nodes, priv, allowPlain))
 		return nil
 	}
 	if sub == "rekey" {
@@ -848,6 +822,90 @@ func userCmd(out io.Writer, in io.Reader, dir, sub string, args []string) error 
 		return fmt.Errorf("%w (the record is saved in %s; retry later)", err, dir)
 	}
 	return nil
+}
+
+// printMembers is 'user list': one line per member, then the D169 flags from the nodes' first_seen (may be nil).
+func printMembers(out io.Writer, ms []admin.Member, firstSeen map[string]int64) {
+	byID := map[string]admin.Member{}
+	tags := map[string]string{}
+	for _, m := range ms {
+		tags[string(m.UserID)] = m.Tag()
+		byID[string(m.UserID)] = m
+	}
+	tagOf := func(id []byte) string {
+		if t, ok := tags[string(id)]; ok {
+			return t
+		}
+		return fmt.Sprintf("%x (no entry yet)", id)
+	}
+	for _, m := range ms {
+		state := "active"
+		if m.Revoked {
+			state = "revoked: " + m.Reason
+		}
+		if m.RekeyedTo != nil {
+			state += ", re-keyed → " + tagOf(m.RekeyedTo)
+		}
+		if m.RekeyedFrom != nil {
+			state += " (admitted by REKEY of " + tagOf(m.RekeyedFrom) + ")"
+		}
+		if !m.Admitted {
+			state += " (not admitted: no invite chain; 'user found' if it predates 0.9.3)"
+		}
+		line := fmt.Sprintf("%-24s %x  invite=%-5v founding=%-5v v%d  %s  «%s»", m.Tag(), m.UserID, m.CanInvite, m.Founding,
+			m.RightsVersion, state, m.Display)
+		for _, f := range admin.Flags(m, byID[string(m.InvitedBy)], firstSeen[string(m.UserID)]) {
+			line += "  " + f
+		}
+		fmt.Fprintln(out, line)
+	}
+}
+
+// fetchFirstSeen asks every node for admin.first_seen and keeps the earliest time per account (D169). A node that
+// is unreachable or too old to know the method adds nothing: no flags, never a failed 'user list'.
+func fetchFirstSeen(nodes []*pb.NodeInfo, priv ed25519.PrivateKey, allowPlain *bool) map[string]int64 {
+	var all map[string]int64
+	for _, n := range nodes {
+		for _, ep := range n.Endpoints {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			c, err := client.Dial(ctx, ep, *allowPlain)
+			if err != nil {
+				cancel()
+				continue
+			}
+			ts := time.Now().UnixMilli()
+			var l pb.FirstSeenList
+			err = c.Call(ctx, "admin.first_seen", &pb.AdminRequest{TsMs: ts,
+				Signature: ed25519.Sign(priv, keys.AdminAuthMessage(c.Hello().NodeId, c.Hello().Nonce, ts))}, &l)
+			c.Close()
+			cancel()
+			if err != nil {
+				break // reachable but no answer (old node): this node gives nothing
+			}
+			m := map[string]int64{}
+			for _, e := range l.Entries {
+				m[string(e.UserId)] = e.FirstSeenMs
+			}
+			all = mergeFirstSeen(all, m)
+			break
+		}
+	}
+	return all
+}
+
+// mergeFirstSeen keeps the earliest first_seen_ms per account over several nodes.
+func mergeFirstSeen(a, b map[string]int64) map[string]int64 {
+	out := map[string]int64{}
+	for _, m := range []map[string]int64{a, b} {
+		for u, ms := range m {
+			if ms > 0 {
+				if cur, ok := out[u]; !ok || ms < cur {
+					out[u] = ms
+				}
+			}
+		}
+	}
+	return out
 }
 
 // userRekey re-keys a lost phone in two steps (D111). Step 1 (rekeyNew nil): REVOCATION{old, "rekey"} and a 7-day

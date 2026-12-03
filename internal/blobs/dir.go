@@ -72,6 +72,15 @@ func (d *Dir) Read(key []byte, idx uint32) ([]byte, error) {
 	return os.ReadFile(filepath.Join(dir, strconv.FormatUint(uint64(idx), 10)))
 }
 
+// Open opens a chunk for streaming; os.ErrNotExist when missing, ErrBadKey for a malformed key.
+func (d *Dir) Open(key []byte, idx uint32) (*os.File, error) {
+	dir, err := d.blobDir(key)
+	if err != nil {
+		return nil, err
+	}
+	return os.Open(filepath.Join(dir, strconv.FormatUint(uint64(idx), 10)))
+}
+
 // Remove deletes every chunk of a blob.
 func (d *Dir) Remove(key []byte) error {
 	dir, err := d.blobDir(key)

@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -38,7 +39,7 @@ const usage = `usage: otter-admin [--dir DIR] <command>
   node add --label L --wss-host H [--ip A]... [--wss-port 27443] [--wss-path /p] [--cdn] [--push] [--plain]
   node list
   node remove --label L
-  manifest sign [--sig-v1-until RFC3339]   (once, after every node and phone runs 0.10.0: publish time + 48h)
+  manifest sign [--sig-v1-until RFC3339] [--min-app N]   (once, after every node and phone runs 0.10.0: publish time + 48h)
   manifest show [--file F]
   manifest publish [--via LABEL]... [--allow-plain]
   invite bootstrap [--ttl 168h]    (at most 720h)
@@ -420,8 +421,12 @@ func run(args []string, out io.Writer, in io.Reader) error {
 	case "manifest sign":
 		fs := flag.NewFlagSet("manifest sign", flag.ContinueOnError)
 		cut := fs.String("sig-v1-until", "", "RFC 3339 time: v1 record signatures stop being valid for records created after it (D110, once)")
+		minApp := fs.Int64("min-app", -1, "minimum app version phones must run (0 clears it; leave out to keep the current value)")
 		if err := fs.Parse(a[2:]); err != nil {
 			return err
+		}
+		if *minApp > math.MaxUint32 || (*minApp < 0 && *minApp != -1) {
+			return errors.New("--min-app must be 0 or a version number")
 		}
 		var cutAt time.Time
 		if *cut != "" {
@@ -448,6 +453,14 @@ func run(args []string, out io.Writer, in io.Reader) error {
 			}
 			fmt.Fprintf(out, "v1 signatures end at %s; this and every later manifest, invite, network record and announcement is signed v2.\n",
 				cutAt.UTC().Format(time.RFC3339))
+		}
+		if *minApp >= 0 {
+			if _, err := keys.ReadEncryptedKey(filepath.Join(*dir, "network.key.enc"), p); err != nil {
+				return err
+			}
+			if err := admin.SetMinAppVersion(*dir, uint32(*minApp)); err != nil {
+				return err
+			}
 		}
 		rec, err := admin.SignManifest(*dir, p, time.Now())
 		if err != nil {
@@ -542,6 +555,7 @@ func show(out io.Writer, dir string, rec *pb.Record) error {
 	}
 	b, _ := protojson.MarshalOptions{Multiline: true}.Marshal(&m)
 	fmt.Fprintf(out, "signature OK\n%s\n", b)
+	fmt.Fprintf(out, "min_app_version: %d\n", m.MinAppVersion)
 	if m.SigV1UntilMs != 0 {
 		fmt.Fprintf(out, "sig_v1_until: %s (records created after it need a v2 signature)\n",
 			time.UnixMilli(m.SigV1UntilMs).UTC().Format(time.RFC3339))
@@ -777,33 +791,7 @@ func userCmd(out io.Writer, in io.Reader, dir, sub string, args []string) error 
 		return lastErr
 	}
 	if sub == "list" {
-		tags := map[string]string{}
-		for _, m := range ms {
-			tags[string(m.UserID)] = m.Tag()
-		}
-		tagOf := func(id []byte) string {
-			if t, ok := tags[string(id)]; ok {
-				return t
-			}
-			return fmt.Sprintf("%x (no entry yet)", id)
-		}
-		for _, m := range ms {
-			state := "active"
-			if m.Revoked {
-				state = "revoked: " + m.Reason
-			}
-			if m.RekeyedTo != nil {
-				state += ", re-keyed → " + tagOf(m.RekeyedTo)
-			}
-			if m.RekeyedFrom != nil {
-				state += " (admitted by REKEY of " + tagOf(m.RekeyedFrom) + ")"
-			}
-			if !m.Admitted {
-				state += " (not admitted: no invite chain; 'user found' if it predates 0.9.3)"
-			}
-			fmt.Fprintf(out, "%-24s %x  invite=%-5v founding=%-5v v%d  %s  «%s»\n", m.Tag(), m.UserID, m.CanInvite, m.Founding,
-				m.RightsVersion, state, m.Display)
-		}
+		printMembers(out, ms, fetchFirstSeen(nodes, priv, allowPlain))
 		return nil
 	}
 	if sub == "rekey" {
@@ -834,6 +822,90 @@ func userCmd(out io.Writer, in io.Reader, dir, sub string, args []string) error 
 		return fmt.Errorf("%w (the record is saved in %s; retry later)", err, dir)
 	}
 	return nil
+}
+
+// printMembers is 'user list': one line per member, then the D169 flags from the nodes' first_seen (may be nil).
+func printMembers(out io.Writer, ms []admin.Member, firstSeen map[string]int64) {
+	byID := map[string]admin.Member{}
+	tags := map[string]string{}
+	for _, m := range ms {
+		tags[string(m.UserID)] = m.Tag()
+		byID[string(m.UserID)] = m
+	}
+	tagOf := func(id []byte) string {
+		if t, ok := tags[string(id)]; ok {
+			return t
+		}
+		return fmt.Sprintf("%x (no entry yet)", id)
+	}
+	for _, m := range ms {
+		state := "active"
+		if m.Revoked {
+			state = "revoked: " + m.Reason
+		}
+		if m.RekeyedTo != nil {
+			state += ", re-keyed → " + tagOf(m.RekeyedTo)
+		}
+		if m.RekeyedFrom != nil {
+			state += " (admitted by REKEY of " + tagOf(m.RekeyedFrom) + ")"
+		}
+		if !m.Admitted {
+			state += " (not admitted: no invite chain; 'user found' if it predates 0.9.3)"
+		}
+		line := fmt.Sprintf("%-24s %x  invite=%-5v founding=%-5v v%d  %s  «%s»", m.Tag(), m.UserID, m.CanInvite, m.Founding,
+			m.RightsVersion, state, m.Display)
+		for _, f := range admin.Flags(m, byID[string(m.InvitedBy)], firstSeen[string(m.UserID)]) {
+			line += "  " + f
+		}
+		fmt.Fprintln(out, line)
+	}
+}
+
+// fetchFirstSeen asks every node for admin.first_seen and keeps the earliest time per account (D169). A node that
+// is unreachable or too old to know the method adds nothing: no flags, never a failed 'user list'.
+func fetchFirstSeen(nodes []*pb.NodeInfo, priv ed25519.PrivateKey, allowPlain *bool) map[string]int64 {
+	var all map[string]int64
+	for _, n := range nodes {
+		for _, ep := range n.Endpoints {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			c, err := client.Dial(ctx, ep, *allowPlain)
+			if err != nil {
+				cancel()
+				continue
+			}
+			ts := time.Now().UnixMilli()
+			var l pb.FirstSeenList
+			err = c.Call(ctx, "admin.first_seen", &pb.AdminRequest{TsMs: ts,
+				Signature: ed25519.Sign(priv, keys.AdminAuthMessage(c.Hello().NodeId, c.Hello().Nonce, ts))}, &l)
+			c.Close()
+			cancel()
+			if err != nil {
+				break // reachable but no answer (old node): this node gives nothing
+			}
+			m := map[string]int64{}
+			for _, e := range l.Entries {
+				m[string(e.UserId)] = e.FirstSeenMs
+			}
+			all = mergeFirstSeen(all, m)
+			break
+		}
+	}
+	return all
+}
+
+// mergeFirstSeen keeps the earliest first_seen_ms per account over several nodes.
+func mergeFirstSeen(a, b map[string]int64) map[string]int64 {
+	out := map[string]int64{}
+	for _, m := range []map[string]int64{a, b} {
+		for u, ms := range m {
+			if ms > 0 {
+				if cur, ok := out[u]; !ok || ms < cur {
+					out[u] = ms
+				}
+			}
+		}
+	}
+	return out
 }
 
 // userRekey re-keys a lost phone in two steps (D111). Step 1 (rekeyNew nil): REVOCATION{old, "rekey"} and a 7-day

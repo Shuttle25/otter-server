@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -21,6 +22,8 @@ const (
 	tombstoneTTL  = 30 * 24 * time.Hour
 	// MaxLiveOneTime: unconsumed one-time prekeys kept per (user, device, owner node); the newest ids win (C8, D107).
 	MaxLiveOneTime = 200
+	// MaxReplicatedPrekeyAhead: see service.MaxReplicatedPrekeyAhead.
+	MaxReplicatedPrekeyAhead = 24 * time.Hour
 	// MaxLiveInvites: unexpired invites per author kept on a node (C8, D107). Ranked by (created_ms, record_key), so
 	// every node keeps the same ones whatever order they arrive in.
 	MaxLiveInvites = 50
@@ -108,16 +111,31 @@ func applyTyped(ctx context.Context, tx *sql.Tx, it item, now int64) error {
 		if ok, err := raiseInstall(ctx, tx, b.Author, p.DeviceId, p.RegistrationId, p.InstalledMs); err != nil || !ok {
 			return err
 		}
+		farFuture := it.fromPeer && b.CreatedMs > now+MaxReplicatedPrekeyAhead.Milliseconds()
+		if farFuture {
+			slog.Warn("prekeys: far-future record, signed keys kept")
+		}
 		put := func(kind int, k *pb.SignedPreKey) error {
-			if k == nil {
+			if k == nil || farFuture {
 				return nil
+			}
+			// D163: the newest record (created_ms, then the larger record key) keeps the row; ids wrap, so never by id.
+			var curCreated int64
+			var curKey []byte
+			err := tx.QueryRowContext(ctx, `SELECT created_ms, record_key FROM prekeys WHERE user_id=? AND device_id=? AND kind=?`,
+				b.Author, p.DeviceId, kind).Scan(&curCreated, &curKey)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if err == nil && (curCreated > b.CreatedMs || (curCreated == b.CreatedMs && bytes.Compare(curKey, it.key) >= 0)) {
+				return nil // an older (or the same) record: its one-time keys are still added by the caller
 			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM prekeys WHERE user_id=? AND device_id=? AND kind=?`, b.Author, p.DeviceId, kind); err != nil {
 				return err
 			}
-			_, err := tx.ExecContext(ctx,
-				`INSERT INTO prekeys(user_id,device_id,key_id,kind,owner_node,public,signature) VALUES(?,?,?,?,NULL,?,?)`,
-				b.Author, p.DeviceId, k.Id, kind, k.PublicKey, k.Signature)
+			_, err = tx.ExecContext(ctx,
+				`INSERT INTO prekeys(user_id,device_id,key_id,kind,owner_node,public,signature,created_ms,record_key) VALUES(?,?,?,?,NULL,?,?,?,?)`,
+				b.Author, p.DeviceId, k.Id, kind, k.PublicKey, k.Signature, b.CreatedMs, it.key)
 			return err
 		}
 		if err := put(PrekeySigned, p.SignedPrekey); err != nil {
@@ -565,6 +583,10 @@ func applyDirectoryEntry(ctx context.Context, tx *sql.Tx, it item, e *pb.Directo
 	}
 	if !exists {
 		if err := insertUser(ctx, tx, it, e, name, conflict, rank, now); err != nil {
+			return err
+		}
+		// D169: the node's own clock, never a signed time; set once.
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO first_seen(user_id,first_seen_ms) VALUES(?,?)`, e.UserId, now); err != nil {
 			return err
 		}
 	} else if _, err := tx.ExecContext(ctx, `UPDATE users SET username=?, entry_key=?, version=?, username_conflict=? WHERE user_id=?`,

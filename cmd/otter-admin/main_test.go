@@ -726,3 +726,80 @@ func TestUserRekeyUnreachable(t *testing.T) {
 		t.Fatalf("marked started: %v", err)
 	}
 }
+
+func TestManifestSignMinApp(t *testing.T) {
+	t.Setenv("OTTER_ADMIN_PASSPHRASE", "a very long passphrase")
+	dir := t.TempDir()
+	var out bytes.Buffer
+	do := func(args ...string) string {
+		t.Helper()
+		out.Reset()
+		if err := run(append([]string{"--dir", dir}, args...), &out, strings.NewReader("")); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		return out.String()
+	}
+	min := func() uint32 {
+		raw, _ := os.ReadFile(filepath.Join(dir, "manifest.bin"))
+		var rec pb.Record
+		var body pb.RecordBody
+		var m pb.Manifest
+		if proto.Unmarshal(raw, &rec) != nil || proto.Unmarshal(rec.Body, &body) != nil || proto.Unmarshal(body.Payload, &m) != nil {
+			t.Fatal("manifest.bin does not parse")
+		}
+		return m.MinAppVersion
+	}
+	do("network", "init")
+	do("manifest", "sign")
+	if min() != 0 {
+		t.Fatalf("default min %d", min())
+	}
+	if o := do("manifest", "sign", "--min-app", "24"); min() != 24 || !strings.Contains(o, "min_app_version: 24") {
+		t.Fatalf("set: %d\n%s", min(), o)
+	}
+	do("manifest", "sign") // flag left out keeps it
+	if min() != 24 {
+		t.Fatalf("kept: %d", min())
+	}
+	if o := do("manifest", "show"); !strings.Contains(o, "min_app_version: 24") {
+		t.Fatalf("show: %s", o)
+	}
+	do("manifest", "sign", "--min-app", "0")
+	if min() != 0 {
+		t.Fatalf("cleared: %d", min())
+	}
+}
+
+// user list prints the D169 flags after the member's line; accounts without first_seen get none.
+func TestUserListPrintsFlags(t *testing.T) {
+	const day = int64(24 * time.Hour / time.Millisecond)
+	anna := admin.Member{UserID: bytes.Repeat([]byte{1}, 16), Username: "anna", Revoked: true, RevokedMs: 50 * day, CanInvite: true}
+	boris := admin.Member{UserID: bytes.Repeat([]byte{2}, 16), Username: "boris", CanInvite: true, Admitted: true,
+		InvitedBy: anna.UserID, InviteCreatedMs: 40 * day}
+	vera := admin.Member{UserID: bytes.Repeat([]byte{3}, 16), Username: "vera", CanInvite: true, Admitted: true,
+		InvitedBy: anna.UserID, InviteCreatedMs: 40 * day}
+	var out bytes.Buffer
+	printMembers(&out, []admin.Member{anna, boris, vera}, map[string]int64{string(boris.UserID): 60 * day})
+	o := out.String()
+	if strings.Count(o, "⚠ invite predates inviter's revocation") != 1 || strings.Count(o, "⚠ invite used late") != 1 {
+		t.Fatalf("flags: %s", o)
+	}
+	for _, l := range strings.Split(o, "\n") {
+		if strings.HasPrefix(l, "vera") && strings.Contains(l, "⚠") {
+			t.Fatalf("vera has no first_seen: %s", l)
+		}
+	}
+}
+
+// An old node without admin.first_seen means no flags, not a failed 'user list'.
+func TestUserListOldNodeNoFlags(t *testing.T) {
+	if m := mergeFirstSeen(nil, nil); len(m) != 0 {
+		t.Fatal(m)
+	}
+	a := map[string]int64{"u": 20}
+	b := map[string]int64{"u": 10, "v": 5}
+	m := mergeFirstSeen(a, b)
+	if m["u"] != 10 || m["v"] != 5 {
+		t.Fatalf("earliest wins: %v", m)
+	}
+}

@@ -11,14 +11,15 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/proto"
+	"ottermsg/server/internal/limits"
 	pb "ottermsg/server/internal/proto/otterv1"
 	"ottermsg/server/internal/store"
 )
 
-// Restore authentication (D51, D105).
+// Restore authentication (D51, D105). Unknown names answer Argon2 profile 2, the phones' current profile (D168).
 const (
-	DefaultKdfMKib     = 65536
-	DefaultKdfT        = 3
+	DefaultKdfMKib     = 131072
+	DefaultKdfT        = 4
 	DefaultKdfP        = 1
 	MaxPersistentBlobs = 3 // live backup blobs per user (D50)
 )
@@ -26,6 +27,12 @@ const (
 // RestoreLimits (D105): a stranger can slow a name down on one node, never lock it.
 var RestoreLimits = store.AuthLimits{PerSourceHour: 5, FreePerName: 10, FreePerSource: 30,
 	BaseDelay: 30 * time.Second, MaxDelay: 15 * time.Minute}
+
+// RestoreLimitsOverall (D166): a restore relay's overall source "tunnel:<node>" — every phone it relays — at 4× the
+// per-source numbers, same backoff, on top of each phone's own "tunnel:<node>/<phone>" source under RestoreLimits.
+// FreePerName is not applied to it (the name rule does not depend on the source).
+var RestoreLimitsOverall = store.AuthLimits{PerSourceHour: 4 * RestoreLimits.PerSourceHour, FreePerName: RestoreLimits.FreePerName,
+	FreePerSource: 4 * RestoreLimits.FreePerSource, BaseDelay: RestoreLimits.BaseDelay, MaxDelay: RestoreLimits.MaxDelay}
 
 // fakeSalt answers backup.auth for unknown usernames (node-local; members publish a decoy BACKUP_META instead, C20).
 func (s *Service) fakeSalt(username string) []byte {
@@ -55,7 +62,8 @@ func (s *Service) currentBackup(ctx context.Context, username string) (*store.Ba
 	return b, &m, nil
 }
 
-// BackupAuth returns the KDF salt and parameters for a username; a stable fake salt when there is no backup. A name
+// BackupAuth returns the KDF salt and parameters for a username; a stable fake salt when there is no backup, and a
+// decoy's salt with the default numbers (D168). A name
 // shared after a clash returns only the candidates "name#tag" (D103): the phone tries each with the typed password.
 func (s *Service) BackupAuth(ctx context.Context, username string) (*pb.BackupAuthResponse, error) {
 	if s.NoBackups() { // D113: no backups at rest here; phones restore through a node abroad
@@ -75,12 +83,18 @@ func (s *Service) BackupAuth(ctx context.Context, username string) (*pb.BackupAu
 	if err != nil {
 		return nil, err
 	}
+	if m.Version == 0 { // a decoy (C20) answers the unknown-name numbers whatever it stores: a P1 decoy from a phone
+		// before 0.20.0 would otherwise mark a member once unknown names answer P2 (D168). Mapped here only; the
+		// stored record and its replication are unchanged.
+		return &pb.BackupAuthResponse{Salt: m.Salt, KdfMKib: DefaultKdfMKib, KdfT: DefaultKdfT, KdfP: DefaultKdfP}, nil
+	}
 	return &pb.BackupAuthResponse{Salt: m.Salt, KdfMKib: m.KdfMKib, KdfT: m.KdfT, KdfP: m.KdfP}, nil
 }
 
 // BackupFetch checks auth_secret against the verifier; on success returns both meta records and the blob key.
 // A name shared after a clash is refused (D103). The attempt is reserved as a failure per (account, source) before
-// the comparison and cleared when the secret is right or this node failed (D105, C4, C10).
+// the comparison and cleared when the secret is right or this node failed (D105, C4, C10). A relayed source
+// "tunnel:<node>/<phone>" is also checked against the relay's overall "tunnel:<node>" (RestoreLimitsOverall, D166).
 func (s *Service) BackupFetch(ctx context.Context, username, source string, secret []byte) (*pb.BackupFetchResponse, []byte, error) {
 	if s.NoBackups() { // D113, before the attempt is counted
 		return nil, nil, fmt.Errorf("%w: restore through another node", ErrUnavailable)
@@ -93,7 +107,8 @@ func (s *Service) BackupFetch(ctx context.Context, username, source string, secr
 		return nil, nil, fmt.Errorf("%w: ambiguous username, use name#tag", ErrConflict)
 	}
 	username = name // one failure counter per account, typed with or without its tag
-	id, err := s.Store.ReserveAuthAttempt(ctx, username, source, s.Now().UnixMilli(), RestoreLimits)
+	id, err := s.Store.ReserveAuthAttemptCapped(ctx, username, source, limits.Overall(source), s.Now().UnixMilli(),
+		RestoreLimits, RestoreLimitsOverall)
 	var sd *store.SlowDown
 	if errors.As(err, &sd) {
 		return nil, nil, fmt.Errorf("%w: %w", ErrRetryLater, sd)

@@ -87,41 +87,70 @@ func (s *Store) AddAuthFailure(ctx context.Context, username, source string, atM
 // secret is compared, so parallel attempts cannot overshoot (C10). It returns the row id for ClearAuthAttempt, or a
 // *SlowDown error. A correct secret does not bypass an active slow-down (it would make the limit a guessing oracle).
 func (s *Store) ReserveAuthAttempt(ctx context.Context, username, source string, nowMs int64, l AuthLimits) (int64, error) {
+	return s.ReserveAuthAttemptCapped(ctx, username, source, "", nowMs, l, AuthLimits{})
+}
+
+// ReserveAuthAttemptCapped is ReserveAuthAttempt with a second, overall source (a restore relay's "tunnel:<node>",
+// D166; "" = none) checked in the same transaction at lo's source numbers (PerSourceHour per (username, overall),
+// FreePerSource per overall, with lo's backoff; lo.FreePerName is not used: the name rule does not depend on the
+// source). The overall source counts every row whose source is overall itself (an older relay's streams) or starts
+// with overall+"/" (its phones). A refused attempt records nothing, under either source.
+func (s *Store) ReserveAuthAttemptCapped(ctx context.Context, username, source, overall string, nowMs int64, l, lo AuthLimits) (int64, error) {
 	var id int64
 	err := s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		hour, day := nowMs-time.Hour.Milliseconds(), nowMs-24*time.Hour.Milliseconds()
-		var oldest sql.NullInt64 // the PerSourceHour-th newest failure of this (username, source) in the last hour
-		err := tx.QueryRowContext(ctx, `SELECT at_ms FROM auth_failures WHERE username=? AND source=? AND at_ms>?
-			ORDER BY at_ms DESC LIMIT 1 OFFSET ?`, username, source, hour, l.PerSourceHour-1).Scan(&oldest)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+		// hourly: the n-th newest failure of this (username, source) in the last hour
+		perHour := func(q string, n int, args ...any) error {
+			var oldest sql.NullInt64
+			err := tx.QueryRowContext(ctx, q, append(args, hour, n-1)...).Scan(&oldest)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if oldest.Valid {
+				return &SlowDown{Wait: time.Duration(oldest.Int64+time.Hour.Milliseconds()-nowMs) * time.Millisecond}
+			}
+			return nil
 		}
-		if oldest.Valid {
-			return &SlowDown{Wait: time.Duration(oldest.Int64+time.Hour.Milliseconds()-nowMs) * time.Millisecond}
-		}
-		slow := func(q, arg string, free int) error {
+		slow := func(q string, lim AuthLimits, free int, args ...any) error {
 			var n int
 			var last sql.NullInt64
-			if err := tx.QueryRowContext(ctx, q, arg, day).Scan(&n, &last); err != nil {
+			if err := tx.QueryRowContext(ctx, q, append(args, day)...).Scan(&n, &last); err != nil {
 				return err
 			}
 			if n < free || !last.Valid {
 				return nil
 			}
-			d := l.MaxDelay
+			d := lim.MaxDelay
 			if shift := n - free; shift < 30 {
-				d = min(l.BaseDelay<<shift, l.MaxDelay)
+				d = min(lim.BaseDelay<<shift, lim.MaxDelay)
 			}
 			if wait := time.Duration(last.Int64+d.Milliseconds()-nowMs) * time.Millisecond; wait > 0 {
 				return &SlowDown{Wait: wait}
 			}
 			return nil
 		}
-		if err := slow(`SELECT COUNT(*), MAX(at_ms) FROM auth_failures WHERE username=? AND at_ms>?`, username, l.FreePerName); err != nil {
+		if err := perHour(`SELECT at_ms FROM auth_failures WHERE username=? AND source=? AND at_ms>?
+			ORDER BY at_ms DESC LIMIT 1 OFFSET ?`, l.PerSourceHour, username, source); err != nil {
 			return err
 		}
-		if err := slow(`SELECT COUNT(*), MAX(at_ms) FROM auth_failures WHERE source=? AND at_ms>?`, source, l.FreePerSource); err != nil {
+		if err := slow(`SELECT COUNT(*), MAX(at_ms) FROM auth_failures WHERE username=? AND at_ms>?`, l, l.FreePerName, username); err != nil {
 			return err
+		}
+		if err := slow(`SELECT COUNT(*), MAX(at_ms) FROM auth_failures WHERE source=? AND at_ms>?`, l, l.FreePerSource, source); err != nil {
+			return err
+		}
+		if overall != "" {
+			// overall itself, or overall+"/"… : the range ['/', '0') holds exactly the strings starting with "/"
+			const of = `(source=? OR (source>=? AND source<?))`
+			lo1, hi := overall+"/", overall+"0"
+			if err := perHour(`SELECT at_ms FROM auth_failures WHERE username=? AND `+of+` AND at_ms>?
+				ORDER BY at_ms DESC LIMIT 1 OFFSET ?`, lo.PerSourceHour, username, overall, lo1, hi); err != nil {
+				return err
+			}
+			if err := slow(`SELECT COUNT(*), MAX(at_ms) FROM auth_failures WHERE `+of+` AND at_ms>?`, lo, lo.FreePerSource,
+				overall, lo1, hi); err != nil {
+				return err
+			}
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO auth_failures(username, source, at_ms) VALUES(?,?,?)`, username, source, nowMs)
 		if err != nil {

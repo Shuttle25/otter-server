@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -15,8 +16,10 @@ import (
 	"ottermsg/server/internal/config"
 	"ottermsg/server/internal/gateway"
 	"ottermsg/server/internal/metrics"
+	pb "ottermsg/server/internal/proto/otterv1"
 	"ottermsg/server/internal/push"
 	"ottermsg/server/internal/replication"
+	"ottermsg/server/internal/store"
 	"ottermsg/server/internal/turnsrv"
 )
 
@@ -61,6 +64,8 @@ func (l *live) collect(ctx context.Context, now time.Time) metrics.Snapshot {
 		}
 		s.Peers = append(s.Peers, mp)
 	}
+	s.Apps = appCounts(ctx, l.a.st, l.a.log, now)
+	s.HandoffWaiting = l.repl.HandoffWaiting()
 	s.DiskFree, s.DiskTotal = l.a.svc.Disk.Usage()
 	s.DiskLevel, s.DiskFloor = l.a.svc.Disk.Level().String(), l.a.cfg.DiskFloorBytes
 	if l.pusher != nil {
@@ -76,6 +81,25 @@ func (l *live) collect(ctx context.Context, now time.Time) metrics.Snapshot {
 		s.TurnOn, s.TurnAllocs, s.TurnRelayed = true, ts.Allocations, ts.Relayed
 	}
 	return s
+}
+
+// appCounts: accounts per client kind and app version, newest first; counts only (D165). An error is logged, with no
+// user ids, and the snapshot goes out without the counts.
+func appCounts(ctx context.Context, st *store.Store, log *slog.Logger, now time.Time) []metrics.AppCount {
+	counts, err := st.AppVersionCounts(ctx, now.UnixMilli())
+	if err != nil {
+		log.Warn("app version counts", "err", err)
+		return nil
+	}
+	var out []metrics.AppCount
+	for _, c := range counts {
+		name := "phone"
+		if c.Client == pb.ClientKind_DESKTOP {
+			name = "desktop"
+		}
+		out = append(out, metrics.AppCount{Client: name, Version: c.Version, Count: c.N})
+	}
+	return out
 }
 
 // listenMetrics opens the /metrics listener; the address was checked to be loopback by config (D119), and is

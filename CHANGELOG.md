@@ -5,6 +5,40 @@ Design decisions are numbered `Dnnn` in [otter-docs](https://github.com/Shuttle2
 milestones are in `09-roadmap.md`. App changes are in
 [otter-android/CHANGELOG.md](https://github.com/Shuttle25/otter-android/blob/main/CHANGELOG.md).
 
+## 0.14.0 — 2026-12-01 — M17 security pass (app 0.20.0)
+
+- Proto: `LoginRequest.app_version = 5` / `client = 6` (`ClientKind`), `PeerTunnelOpen.source = 2`, peer frames
+  `PeerProveQuery` / `PeerProve` (18/19), `FirstSeen` / `FirstSeenList`. Migration 0016 (`prekeys.created_ms`,
+  `prekeys.record_key`, `first_seen`, `app_versions`).
+- Prekeys (D163): the signed and Kyber prekeys come from the `PREKEYS` record with the newest `created_ms` (tie: the
+  larger record key), not the one that arrived last; `register` refuses prekeys dated more than 5 min ahead; a
+  replicated record more than 24 h ahead keeps its record and one-time keys but never replaces the signed/Kyber keys.
+- App versions (D165): the node keeps the last (client, version) per account for 30 days and reports counts only:
+  ` apps=phone:24×3,23×1,?×1;desktop:2×1` in `status --line`, `apps` in `status.json`, `otter_app_versions`.
+  `otter-admin manifest sign --min-app N` (0 clears, left out keeps); `manifest show` prints `min_app_version`.
+- Restore tunnel (D166): the relay sends the phone's source; the target limits per phone
+  (`tunnel:<relay>/<source>`) with a 4× overall cap per relay. The target now learns a tunnelled phone's IPv4 address
+  or IPv6 /64 (24 h in `auth_failures`, 10 min in memory, never logged).
+- Proof of storage (D167): a `no_backups` node deletes a backup blob only after each required peer proves it
+  (SHA-256 of a fresh nonce, the prover's node id and the blob) or shows a newer signed backup meta. Proof failures
+  are logged (`handoff: proof failed`) and retried; ` handoff=waiting:N` in `status --line`, `otter_handoff_waiting`.
+- Argon2 profile 2 (D168): `backup.auth` answers unknown names and every decoy with 131072/4/1 (P2); real backups
+  answer their own numbers.
+- `admin.first_seen` (each node's first time it saw an account) and `otter-admin user list` flags
+  `⚠ invite predates inviter's revocation` / `⚠ invite used late`, using the earliest time across nodes (D169).
+- Docs: network key leaked or lost runbook ([08](https://github.com/Shuttle25/otter-docs/blob/main/08-operations.md)).
+
+### Upgrade notes
+
+- Upgrade **all** nodes promptly (`deploy/upgrade-all.sh 0.14.0`): decoys answer P2 numbers only on 0.14.0 nodes, so
+  the decoy leak (a P1 answer marks a member without a backup) lasts until the last node is updated.
+- Upgrade the backup nodes **before** the `no_backups` node. While nodes are mixed, a `no_backups` node keeps its
+  backups (older peers never prove), shows `handoff=waiting:N` and logs `handoff: proof failed`; that is expected and
+  clears once its peers run 0.14.0.
+- `--min-app` only shows a banner from app 0.20.0 on; older apps ignore it. For the cut-over, read the `apps=` part of
+  each node's status line (`deploy/status.sh`).
+- Then release app 0.20.0 (`deploy/release-apk.sh 0.20.0 APK`, news). No config change on any node.
+
 ## Unreleased — 2026-11-26 — M12 (app 0.14.0)
 
 - `backup.proto`: `BackupConversation.muted = 9`, `BackupSnapshot.news_muted = 14` (D146).

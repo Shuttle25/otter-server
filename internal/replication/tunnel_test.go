@@ -71,7 +71,7 @@ func TestTunnelRefusedFromPeerWithoutNoBackups(t *testing.T) {
 	m.start()
 	ln := m.nodes[1].repl.TunnelListener()
 	got := acceptOne(ln)
-	tn, err := m.session(0, 1).openTunnel()
+	tn, err := m.session(0, 1).openTunnel("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestTunnelRefusedWithoutListener(t *testing.T) {
 	m := newMesh(t, 2, false)
 	m.markNoBackups(0)
 	m.start()
-	tn, err := m.session(0, 1).openTunnel()
+	tn, err := m.session(0, 1).openTunnel("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestTunnelRelaysBothWays(t *testing.T) {
 	ln := m.nodes[1].repl.TunnelListener()
 	got := acceptOne(ln)
 	s := m.session(0, 1)
-	tn, err := s.openTunnel()
+	tn, err := s.openTunnel("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestTunnelHostilePeerFlood(t *testing.T) {
 		return &pb.PeerFrame{Kind: &pb.PeerFrame_TunnelData{TunnelData: &pb.PeerTunnelData{Stream: id, Data: make([]byte, n)}}}
 	}
 
-	tn, err := s.openTunnel()
+	tn, err := s.openTunnel("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestTunnelHostilePeerFlood(t *testing.T) {
 		t.Fatal("a peer ignoring the window kept its stream")
 	}
 
-	tn, err = s.openTunnel()
+	tn, err = s.openTunnel("")
 	if err != nil {
 		t.Fatal(err)
 	}

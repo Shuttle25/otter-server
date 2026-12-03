@@ -44,6 +44,8 @@ type PeerFrame struct {
 	//	*PeerFrame_TunnelClose
 	//	*PeerFrame_TileGet
 	//	*PeerFrame_Tile
+	//	*PeerFrame_ProveQuery
+	//	*PeerFrame_Prove
 	Kind          isPeerFrame_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -239,6 +241,24 @@ func (x *PeerFrame) GetTile() *PeerTile {
 	return nil
 }
 
+func (x *PeerFrame) GetProveQuery() *PeerProveQuery {
+	if x != nil {
+		if x, ok := x.Kind.(*PeerFrame_ProveQuery); ok {
+			return x.ProveQuery
+		}
+	}
+	return nil
+}
+
+func (x *PeerFrame) GetProve() *PeerProve {
+	if x != nil {
+		if x, ok := x.Kind.(*PeerFrame_Prove); ok {
+			return x.Prove
+		}
+	}
+	return nil
+}
+
 type isPeerFrame_Kind interface {
 	isPeerFrame_Kind()
 }
@@ -311,6 +331,14 @@ type PeerFrame_Tile struct {
 	Tile *PeerTile `protobuf:"bytes,17,opt,name=tile,proto3,oneof"`
 }
 
+type PeerFrame_ProveQuery struct {
+	ProveQuery *PeerProveQuery `protobuf:"bytes,18,opt,name=prove_query,json=proveQuery,proto3,oneof"` // M17 (D167); old peers ignore unknown cases
+}
+
+type PeerFrame_Prove struct {
+	Prove *PeerProve `protobuf:"bytes,19,opt,name=prove,proto3,oneof"`
+}
+
 func (*PeerFrame_Hello) isPeerFrame_Kind() {}
 
 func (*PeerFrame_Auth) isPeerFrame_Kind() {}
@@ -344,6 +372,10 @@ func (*PeerFrame_TunnelClose) isPeerFrame_Kind() {}
 func (*PeerFrame_TileGet) isPeerFrame_Kind() {}
 
 func (*PeerFrame_Tile) isPeerFrame_Kind() {}
+
+func (*PeerFrame_ProveQuery) isPeerFrame_Kind() {}
+
+func (*PeerFrame_Prove) isPeerFrame_Kind() {}
 
 // M11 (D141): a node without upstream asks a peer for a map piece. The peer answers from its cache or its own
 // upstream, never from further peers.
@@ -1040,6 +1072,131 @@ func (x *PeerHoldsQuery) GetRecordKey() []byte {
 	return nil
 }
 
+// M17 (D167): proof of storage. The asker sends a fresh nonce; the holder answers digest = sha256(nonce || prover
+// node id || blob ciphertext), the persistent backup blob. The prover node id is the raw 16-byte node id of the
+// answering node as authenticated by the peer session handshake: the holder always uses its own, the asker the id
+// of the peer it asked, so an answer relayed from another holder never matches.
+type PeerProveQuery struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Req           uint64                 `protobuf:"varint,1,opt,name=req,proto3" json:"req,omitempty"`
+	RecordKey     []byte                 `protobuf:"bytes,2,opt,name=record_key,json=recordKey,proto3" json:"record_key,omitempty"`
+	Nonce         []byte                 `protobuf:"bytes,3,opt,name=nonce,proto3" json:"nonce,omitempty"` // 32 bytes
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PeerProveQuery) Reset() {
+	*x = PeerProveQuery{}
+	mi := &file_otter_v1_peer_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PeerProveQuery) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PeerProveQuery) ProtoMessage() {}
+
+func (x *PeerProveQuery) ProtoReflect() protoreflect.Message {
+	mi := &file_otter_v1_peer_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PeerProveQuery.ProtoReflect.Descriptor instead.
+func (*PeerProveQuery) Descriptor() ([]byte, []int) {
+	return file_otter_v1_peer_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *PeerProveQuery) GetReq() uint64 {
+	if x != nil {
+		return x.Req
+	}
+	return 0
+}
+
+func (x *PeerProveQuery) GetRecordKey() []byte {
+	if x != nil {
+		return x.RecordKey
+	}
+	return nil
+}
+
+func (x *PeerProveQuery) GetNonce() []byte {
+	if x != nil {
+		return x.Nonce
+	}
+	return nil
+}
+
+// digest and superseded_by are alternatives; both empty = not held.
+type PeerProve struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Req           uint64                 `protobuf:"varint,1,opt,name=req,proto3" json:"req,omitempty"`
+	Digest        []byte                 `protobuf:"bytes,2,opt,name=digest,proto3" json:"digest,omitempty"`
+	SupersededBy  *Record                `protobuf:"bytes,3,opt,name=superseded_by,json=supersededBy,proto3" json:"superseded_by,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PeerProve) Reset() {
+	*x = PeerProve{}
+	mi := &file_otter_v1_peer_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PeerProve) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PeerProve) ProtoMessage() {}
+
+func (x *PeerProve) ProtoReflect() protoreflect.Message {
+	mi := &file_otter_v1_peer_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PeerProve.ProtoReflect.Descriptor instead.
+func (*PeerProve) Descriptor() ([]byte, []int) {
+	return file_otter_v1_peer_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *PeerProve) GetReq() uint64 {
+	if x != nil {
+		return x.Req
+	}
+	return 0
+}
+
+func (x *PeerProve) GetDigest() []byte {
+	if x != nil {
+		return x.Digest
+	}
+	return nil
+}
+
+func (x *PeerProve) GetSupersededBy() *Record {
+	if x != nil {
+		return x.SupersededBy
+	}
+	return nil
+}
+
 type PeerHolds struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Req           uint64                 `protobuf:"varint,1,opt,name=req,proto3" json:"req,omitempty"`
@@ -1050,7 +1207,7 @@ type PeerHolds struct {
 
 func (x *PeerHolds) Reset() {
 	*x = PeerHolds{}
-	mi := &file_otter_v1_peer_proto_msgTypes[13]
+	mi := &file_otter_v1_peer_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1062,7 +1219,7 @@ func (x *PeerHolds) String() string {
 func (*PeerHolds) ProtoMessage() {}
 
 func (x *PeerHolds) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_peer_proto_msgTypes[13]
+	mi := &file_otter_v1_peer_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1075,7 +1232,7 @@ func (x *PeerHolds) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerHolds.ProtoReflect.Descriptor instead.
 func (*PeerHolds) Descriptor() ([]byte, []int) {
-	return file_otter_v1_peer_proto_rawDescGZIP(), []int{13}
+	return file_otter_v1_peer_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PeerHolds) GetReq() uint64 {
@@ -1097,13 +1254,14 @@ func (x *PeerHolds) GetHeld() bool {
 type PeerTunnelOpen struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Stream        uint64                 `protobuf:"varint,1,opt,name=stream,proto3" json:"stream,omitempty"`
+	Source        string                 `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"` // the opening node's SourceOf for the phone; D166
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PeerTunnelOpen) Reset() {
 	*x = PeerTunnelOpen{}
-	mi := &file_otter_v1_peer_proto_msgTypes[14]
+	mi := &file_otter_v1_peer_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1115,7 +1273,7 @@ func (x *PeerTunnelOpen) String() string {
 func (*PeerTunnelOpen) ProtoMessage() {}
 
 func (x *PeerTunnelOpen) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_peer_proto_msgTypes[14]
+	mi := &file_otter_v1_peer_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1128,7 +1286,7 @@ func (x *PeerTunnelOpen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerTunnelOpen.ProtoReflect.Descriptor instead.
 func (*PeerTunnelOpen) Descriptor() ([]byte, []int) {
-	return file_otter_v1_peer_proto_rawDescGZIP(), []int{14}
+	return file_otter_v1_peer_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *PeerTunnelOpen) GetStream() uint64 {
@@ -1136,6 +1294,13 @@ func (x *PeerTunnelOpen) GetStream() uint64 {
 		return x.Stream
 	}
 	return 0
+}
+
+func (x *PeerTunnelOpen) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
 }
 
 type PeerTunnelData struct {
@@ -1148,7 +1313,7 @@ type PeerTunnelData struct {
 
 func (x *PeerTunnelData) Reset() {
 	*x = PeerTunnelData{}
-	mi := &file_otter_v1_peer_proto_msgTypes[15]
+	mi := &file_otter_v1_peer_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1160,7 +1325,7 @@ func (x *PeerTunnelData) String() string {
 func (*PeerTunnelData) ProtoMessage() {}
 
 func (x *PeerTunnelData) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_peer_proto_msgTypes[15]
+	mi := &file_otter_v1_peer_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1173,7 +1338,7 @@ func (x *PeerTunnelData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerTunnelData.ProtoReflect.Descriptor instead.
 func (*PeerTunnelData) Descriptor() ([]byte, []int) {
-	return file_otter_v1_peer_proto_rawDescGZIP(), []int{15}
+	return file_otter_v1_peer_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *PeerTunnelData) GetStream() uint64 {
@@ -1201,7 +1366,7 @@ type PeerTunnelAck struct {
 
 func (x *PeerTunnelAck) Reset() {
 	*x = PeerTunnelAck{}
-	mi := &file_otter_v1_peer_proto_msgTypes[16]
+	mi := &file_otter_v1_peer_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1213,7 +1378,7 @@ func (x *PeerTunnelAck) String() string {
 func (*PeerTunnelAck) ProtoMessage() {}
 
 func (x *PeerTunnelAck) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_peer_proto_msgTypes[16]
+	mi := &file_otter_v1_peer_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1226,7 +1391,7 @@ func (x *PeerTunnelAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerTunnelAck.ProtoReflect.Descriptor instead.
 func (*PeerTunnelAck) Descriptor() ([]byte, []int) {
-	return file_otter_v1_peer_proto_rawDescGZIP(), []int{16}
+	return file_otter_v1_peer_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *PeerTunnelAck) GetStream() uint64 {
@@ -1253,7 +1418,7 @@ type PeerTunnelClose struct {
 
 func (x *PeerTunnelClose) Reset() {
 	*x = PeerTunnelClose{}
-	mi := &file_otter_v1_peer_proto_msgTypes[17]
+	mi := &file_otter_v1_peer_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1265,7 +1430,7 @@ func (x *PeerTunnelClose) String() string {
 func (*PeerTunnelClose) ProtoMessage() {}
 
 func (x *PeerTunnelClose) ProtoReflect() protoreflect.Message {
-	mi := &file_otter_v1_peer_proto_msgTypes[17]
+	mi := &file_otter_v1_peer_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1278,7 +1443,7 @@ func (x *PeerTunnelClose) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerTunnelClose.ProtoReflect.Descriptor instead.
 func (*PeerTunnelClose) Descriptor() ([]byte, []int) {
-	return file_otter_v1_peer_proto_rawDescGZIP(), []int{17}
+	return file_otter_v1_peer_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *PeerTunnelClose) GetStream() uint64 {
@@ -1299,7 +1464,7 @@ var File_otter_v1_peer_proto protoreflect.FileDescriptor
 
 const file_otter_v1_peer_proto_rawDesc = "" +
 	"\n" +
-	"\x13otter/v1/peer.proto\x12\botter.v1\"\x8f\a\n" +
+	"\x13otter/v1/peer.proto\x12\botter.v1\x1a\x16otter/v1/records.proto\"\xf9\a\n" +
 	"\tPeerFrame\x12+\n" +
 	"\x05hello\x18\x01 \x01(\v2\x13.otter.v1.PeerHelloH\x00R\x05hello\x12(\n" +
 	"\x04auth\x18\x02 \x01(\v2\x12.otter.v1.PeerAuthH\x00R\x04auth\x12/\n" +
@@ -1323,7 +1488,10 @@ const file_otter_v1_peer_proto_rawDesc = "" +
 	"tunnel_ack\x18\x0e \x01(\v2\x17.otter.v1.PeerTunnelAckH\x00R\ttunnelAck\x12>\n" +
 	"\ftunnel_close\x18\x0f \x01(\v2\x19.otter.v1.PeerTunnelCloseH\x00R\vtunnelClose\x122\n" +
 	"\btile_get\x18\x10 \x01(\v2\x15.otter.v1.PeerTileGetH\x00R\atileGet\x12(\n" +
-	"\x04tile\x18\x11 \x01(\v2\x12.otter.v1.PeerTileH\x00R\x04tileB\x06\n" +
+	"\x04tile\x18\x11 \x01(\v2\x12.otter.v1.PeerTileH\x00R\x04tile\x12;\n" +
+	"\vprove_query\x18\x12 \x01(\v2\x18.otter.v1.PeerProveQueryH\x00R\n" +
+	"proveQuery\x12+\n" +
+	"\x05prove\x18\x13 \x01(\v2\x13.otter.v1.PeerProveH\x00R\x05proveB\x06\n" +
 	"\x04kind\"I\n" +
 	"\vPeerTileGet\x12\x10\n" +
 	"\x03req\x18\x01 \x01(\x04R\x03req\x12\f\n" +
@@ -1370,12 +1538,22 @@ const file_otter_v1_peer_proto_rawDesc = "" +
 	"\x0ePeerHoldsQuery\x12\x10\n" +
 	"\x03req\x18\x01 \x01(\x04R\x03req\x12\x1d\n" +
 	"\n" +
-	"record_key\x18\x02 \x01(\fR\trecordKey\"1\n" +
+	"record_key\x18\x02 \x01(\fR\trecordKey\"W\n" +
+	"\x0ePeerProveQuery\x12\x10\n" +
+	"\x03req\x18\x01 \x01(\x04R\x03req\x12\x1d\n" +
+	"\n" +
+	"record_key\x18\x02 \x01(\fR\trecordKey\x12\x14\n" +
+	"\x05nonce\x18\x03 \x01(\fR\x05nonce\"l\n" +
+	"\tPeerProve\x12\x10\n" +
+	"\x03req\x18\x01 \x01(\x04R\x03req\x12\x16\n" +
+	"\x06digest\x18\x02 \x01(\fR\x06digest\x125\n" +
+	"\rsuperseded_by\x18\x03 \x01(\v2\x10.otter.v1.RecordR\fsupersededBy\"1\n" +
 	"\tPeerHolds\x12\x10\n" +
 	"\x03req\x18\x01 \x01(\x04R\x03req\x12\x12\n" +
-	"\x04held\x18\x02 \x01(\bR\x04held\"(\n" +
+	"\x04held\x18\x02 \x01(\bR\x04held\"@\n" +
 	"\x0ePeerTunnelOpen\x12\x16\n" +
-	"\x06stream\x18\x01 \x01(\x04R\x06stream\"<\n" +
+	"\x06stream\x18\x01 \x01(\x04R\x06stream\x12\x16\n" +
+	"\x06source\x18\x02 \x01(\tR\x06source\"<\n" +
 	"\x0ePeerTunnelData\x12\x16\n" +
 	"\x06stream\x18\x01 \x01(\x04R\x06stream\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\"?\n" +
@@ -1399,7 +1577,7 @@ func file_otter_v1_peer_proto_rawDescGZIP() []byte {
 	return file_otter_v1_peer_proto_rawDescData
 }
 
-var file_otter_v1_peer_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_otter_v1_peer_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_otter_v1_peer_proto_goTypes = []any{
 	(*PeerFrame)(nil),       // 0: otter.v1.PeerFrame
 	(*PeerTileGet)(nil),     // 1: otter.v1.PeerTileGet
@@ -1414,11 +1592,14 @@ var file_otter_v1_peer_proto_goTypes = []any{
 	(*PeerBlobGet)(nil),     // 10: otter.v1.PeerBlobGet
 	(*PeerBlobChunk)(nil),   // 11: otter.v1.PeerBlobChunk
 	(*PeerHoldsQuery)(nil),  // 12: otter.v1.PeerHoldsQuery
-	(*PeerHolds)(nil),       // 13: otter.v1.PeerHolds
-	(*PeerTunnelOpen)(nil),  // 14: otter.v1.PeerTunnelOpen
-	(*PeerTunnelData)(nil),  // 15: otter.v1.PeerTunnelData
-	(*PeerTunnelAck)(nil),   // 16: otter.v1.PeerTunnelAck
-	(*PeerTunnelClose)(nil), // 17: otter.v1.PeerTunnelClose
+	(*PeerProveQuery)(nil),  // 13: otter.v1.PeerProveQuery
+	(*PeerProve)(nil),       // 14: otter.v1.PeerProve
+	(*PeerHolds)(nil),       // 15: otter.v1.PeerHolds
+	(*PeerTunnelOpen)(nil),  // 16: otter.v1.PeerTunnelOpen
+	(*PeerTunnelData)(nil),  // 17: otter.v1.PeerTunnelData
+	(*PeerTunnelAck)(nil),   // 18: otter.v1.PeerTunnelAck
+	(*PeerTunnelClose)(nil), // 19: otter.v1.PeerTunnelClose
+	(*Record)(nil),          // 20: otter.v1.Record
 }
 var file_otter_v1_peer_proto_depIdxs = []int32{
 	3,  // 0: otter.v1.PeerFrame.hello:type_name -> otter.v1.PeerHello
@@ -1431,18 +1612,21 @@ var file_otter_v1_peer_proto_depIdxs = []int32{
 	10, // 7: otter.v1.PeerFrame.blob_get:type_name -> otter.v1.PeerBlobGet
 	11, // 8: otter.v1.PeerFrame.blob_chunk:type_name -> otter.v1.PeerBlobChunk
 	12, // 9: otter.v1.PeerFrame.holds_query:type_name -> otter.v1.PeerHoldsQuery
-	13, // 10: otter.v1.PeerFrame.holds:type_name -> otter.v1.PeerHolds
-	14, // 11: otter.v1.PeerFrame.tunnel_open:type_name -> otter.v1.PeerTunnelOpen
-	15, // 12: otter.v1.PeerFrame.tunnel_data:type_name -> otter.v1.PeerTunnelData
-	16, // 13: otter.v1.PeerFrame.tunnel_ack:type_name -> otter.v1.PeerTunnelAck
-	17, // 14: otter.v1.PeerFrame.tunnel_close:type_name -> otter.v1.PeerTunnelClose
+	15, // 10: otter.v1.PeerFrame.holds:type_name -> otter.v1.PeerHolds
+	16, // 11: otter.v1.PeerFrame.tunnel_open:type_name -> otter.v1.PeerTunnelOpen
+	17, // 12: otter.v1.PeerFrame.tunnel_data:type_name -> otter.v1.PeerTunnelData
+	18, // 13: otter.v1.PeerFrame.tunnel_ack:type_name -> otter.v1.PeerTunnelAck
+	19, // 14: otter.v1.PeerFrame.tunnel_close:type_name -> otter.v1.PeerTunnelClose
 	1,  // 15: otter.v1.PeerFrame.tile_get:type_name -> otter.v1.PeerTileGet
 	2,  // 16: otter.v1.PeerFrame.tile:type_name -> otter.v1.PeerTile
-	17, // [17:17] is the sub-list for method output_type
-	17, // [17:17] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	13, // 17: otter.v1.PeerFrame.prove_query:type_name -> otter.v1.PeerProveQuery
+	14, // 18: otter.v1.PeerFrame.prove:type_name -> otter.v1.PeerProve
+	20, // 19: otter.v1.PeerProve.superseded_by:type_name -> otter.v1.Record
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_otter_v1_peer_proto_init() }
@@ -1450,6 +1634,7 @@ func file_otter_v1_peer_proto_init() {
 	if File_otter_v1_peer_proto != nil {
 		return
 	}
+	file_otter_v1_records_proto_init()
 	file_otter_v1_peer_proto_msgTypes[0].OneofWrappers = []any{
 		(*PeerFrame_Hello)(nil),
 		(*PeerFrame_Auth)(nil),
@@ -1468,6 +1653,8 @@ func file_otter_v1_peer_proto_init() {
 		(*PeerFrame_TunnelClose)(nil),
 		(*PeerFrame_TileGet)(nil),
 		(*PeerFrame_Tile)(nil),
+		(*PeerFrame_ProveQuery)(nil),
+		(*PeerFrame_Prove)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1475,7 +1662,7 @@ func file_otter_v1_peer_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_otter_v1_peer_proto_rawDesc), len(file_otter_v1_peer_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

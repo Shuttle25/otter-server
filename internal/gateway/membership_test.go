@@ -135,3 +135,38 @@ func TestAdminUsersNeedsNetworkKeyOverNonce(t *testing.T) {
 		t.Fatalf("batch: %v", types)
 	}
 }
+
+// admin.first_seen is admin-signed exactly like admin.users: no valid network-key signature over this connection's
+// nonce, no answer (D169).
+func TestFirstSeenNeedsAdminSignature(t *testing.T) {
+	n := startNode(t)
+	as, _ := members(t, n, "anna", "boris")
+	adminReq := func(c *client, k ed25519.PrivateKey, nonce []byte, ts int64) *pb.AdminRequest {
+		return &pb.AdminRequest{TsMs: ts, Signature: ed25519.Sign(k, keys.AdminAuthMessage(c.hello.NodeId, nonce, ts))}
+	}
+	now := time.Now().UnixMilli()
+	c := dial(t, n)
+	other := dial(t, n)
+	for name, r := range map[string]*pb.AdminRequest{
+		"empty":       {},
+		"member key":  adminReq(c, as[0].priv, c.hello.Nonce, now),
+		"other nonce": adminReq(c, n.netPriv, other.hello.Nonce, now),
+		"stale":       adminReq(c, n.netPriv, c.hello.Nonce, now-int64(time.Hour/time.Millisecond)),
+	} {
+		if st, _ := c.call("admin.first_seen", r, nil); st != pb.Status_STATUS_UNAUTHORIZED {
+			t.Fatalf("%s: %v", name, st)
+		}
+	}
+	var l pb.FirstSeenList
+	if st, msg := c.call("admin.first_seen", adminReq(c, n.netPriv, c.hello.Nonce, now), &l); st != pb.Status_STATUS_OK {
+		t.Fatalf("admin.first_seen: %v %s", st, msg)
+	}
+	if len(l.Entries) != 2 {
+		t.Fatalf("entries: %v", l.Entries)
+	}
+	for _, e := range l.Entries {
+		if len(e.UserId) != 16 || e.FirstSeenMs <= 0 {
+			t.Fatalf("entry: %v", e)
+		}
+	}
+}

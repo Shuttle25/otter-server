@@ -387,3 +387,21 @@ func TestMiscErrors(t *testing.T) {
 		t.Fatalf("forged manifest: %v", err)
 	}
 }
+
+func TestLoginRecordsAppVersion(t *testing.T) {
+	f := newFx(t)
+	ctx := context.Background()
+	u := f.mustRegister(f.invite(nil, time.Hour), "anna")
+	nonce := make([]byte, 32)
+	rand.Read(nonce)
+	ts := time.Now().UnixMilli()
+	req := &pb.LoginRequest{UserId: u.id, DeviceId: 1, TsMs: ts, AppVersion: 24, Client: pb.ClientKind_PHONE,
+		Signature: ed25519.Sign(u.priv, keys.AuthMessage(f.svc.NodeID, nonce, ts))}
+	if _, err := f.svc.VerifyLogin(ctx, nonce, req); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.Store.AppVersionCounts(ctx, f.svc.Now().UnixMilli())
+	if err != nil || len(got) != 1 || got[0].Version != 24 || got[0].N != 1 {
+		t.Fatalf("counts %+v %v", got, err)
+	}
+}

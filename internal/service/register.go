@@ -62,6 +62,9 @@ func (s *Service) Register(ctx context.Context, req *pb.RegisterRequest) ([]byte
 	if err != nil {
 		return nil, invalid(err)
 	}
+	if pkBody.CreatedMs > s.Now().Add(MaxClockSkew).UnixMilli() { // C8/D163: same check as Submit
+		return nil, fmt.Errorf("%w: prekeys created_ms is in the future", ErrInvalid)
+	}
 	var pk pb.PreKeys
 	_ = proto.Unmarshal(pkBody.Payload, &pk)
 	if pkBody.Type != pb.RecordType_PREKEYS || !bytes.Equal(pkBody.Author, e.UserId) || pk.SignedPrekey == nil || pk.KyberPrekey == nil {

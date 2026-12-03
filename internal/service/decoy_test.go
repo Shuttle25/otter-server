@@ -32,7 +32,8 @@ func TestBackupDecoy(t *testing.T) {
 		t.Fatalf("decoy: %v", err)
 	}
 	a1, err := f1.svc.BackupAuth(ctx, "anna")
-	if err != nil || !bytes.Equal(a1.Salt, salt) || a1.KdfMKib != 65536 || a1.KdfT != 3 || a1.KdfP != 1 {
+	if err != nil || !bytes.Equal(a1.Salt, salt) || a1.KdfMKib != DefaultKdfMKib || a1.KdfT != DefaultKdfT ||
+		a1.KdfP != DefaultKdfP { // a P1 decoy answers P2 (D168)
 		t.Fatalf("auth: %+v %v", a1, err)
 	}
 
@@ -83,5 +84,59 @@ func TestBackupDecoy(t *testing.T) {
 	}
 	if a3, _ := f1.svc.BackupAuth(ctx, "anna"); !bytes.Equal(a3.Salt, realSalt) {
 		t.Fatalf("decoy replaced the real backup: %x", a3.Salt)
+	}
+}
+
+// D168, as a hostile prober: after unknown names answer P2, a never-seen name, a member with a P1 decoy (a phone
+// before 0.20.0) and a member with a P2 decoy must answer alike — same KDF numbers, same salt length, and every other
+// byte of the response identical.
+func TestDecoyAnswersLikeUnknownName(t *testing.T) {
+	f := newFx(t)
+	withBlobs(t, f)
+	ctx := context.Background()
+	p1 := f.mustRegister(f.invite(nil, time.Hour), "olga")
+	p2 := f.mustRegister(f.invite(nil, time.Hour), "petr")
+	m1 := decoyMeta(p1, bytes.Repeat([]byte{5}, 16)) // KDF 65536/3/1
+	m2 := decoyMeta(p2, bytes.Repeat([]byte{6}, 16))
+	m2.KdfMKib, m2.KdfT, m2.KdfP = 131072, 4, 1
+	for u, m := range map[*user]*pb.BackupMeta{p1: m1, p2: m2} {
+		if err := f.svc.PublishBackup(ctx, u.id, sign(t, pb.RecordType_BACKUP_META, u.id, m, u.priv)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var shapes [][]byte
+	for _, name := range []string{"never_seen", "olga", "petr"} {
+		a, err := f.svc.BackupAuth(ctx, name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(a.Salt) != 16 || a.KdfMKib != 131072 || a.KdfT != 4 || a.KdfP != 1 {
+			t.Fatalf("%s answers %+v", name, a)
+		}
+		a.Salt = make([]byte, len(a.Salt))
+		b, err := proto.MarshalOptions{Deterministic: true}.Marshal(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shapes = append(shapes, b)
+	}
+	if !bytes.Equal(shapes[0], shapes[1]) || !bytes.Equal(shapes[0], shapes[2]) {
+		t.Fatalf("responses differ beyond the salt: %x %x %x", shapes[0], shapes[1], shapes[2])
+	}
+	// the stored P1 decoy is untouched (replication carries it as published)
+	if _, m, err := f.svc.currentBackup(ctx, "olga"); err != nil || m.KdfMKib != 65536 || m.KdfT != 3 {
+		t.Fatalf("stored decoy rewritten: %+v %v", m, err)
+	}
+}
+
+// D168: a real backup (version >= 1) made with P1 still answers its own P1 numbers, so a P1 restore keeps working.
+func TestRealP1BackupAnswersP1(t *testing.T) {
+	f := newFx(t)
+	withBlobs(t, f)
+	anna := f.mustRegister(f.invite(nil, time.Hour), "anna")
+	salt := f.publishBackup(anna, bytes.Repeat([]byte{1}, 32)) // version 1, KDF 65536/3/1
+	a, err := f.svc.BackupAuth(context.Background(), "anna")
+	if err != nil || !bytes.Equal(a.Salt, salt) || a.KdfMKib != 65536 || a.KdfT != 3 || a.KdfP != 1 {
+		t.Fatalf("real P1 backup answers %+v %v", a, err)
 	}
 }

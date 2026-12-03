@@ -65,6 +65,51 @@ func (k *Keyed) Allow(key string) bool {
 	return true
 }
 
+// Refund returns one token taken by Allow (the request was refused by a later check), never above Burst.
+func (k *Keyed) Refund(key string) {
+	if k == nil || key == "" {
+		return
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if b := k.m[key]; b != nil {
+		b.tokens = min(k.Burst, b.tokens+1)
+	}
+}
+
+// Ready reports, without taking a token or creating a bucket, whether key's bucket has a token now.
+func (k *Keyed) Ready(key string) bool {
+	if k == nil || key == "" {
+		return true
+	}
+	now := time.Now()
+	if k.Now != nil {
+		now = k.Now()
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	b := k.m[key]
+	return b == nil || min(k.Burst, b.tokens+now.Sub(b.last).Seconds()*k.Rate) >= 1
+}
+
+// AllowBoth takes a token from per[key] and then from all[overall] (skipped when overall is ""). A request refused
+// by its own bucket takes nothing from the overall one, and one refused by the overall bucket gets its own token back,
+// so neither a flooding phone nor a busy relay uses up the other's budget (D166). While the overall bucket is empty
+// the per-key bucket is not touched at all, so a relay inventing sources adds no buckets.
+func AllowBoth(per *Keyed, key string, all *Keyed, overall string) bool {
+	if overall != "" && !all.Ready(overall) {
+		return false
+	}
+	if !per.Allow(key) {
+		return false
+	}
+	if overall != "" && !all.Allow(overall) {
+		per.Refund(key)
+		return false
+	}
+	return true
+}
+
 // Counters count refusals per kind (otter_rejected_total{kind}, see Map for the kind names).
 type Counters struct {
 	ConnIP, ConnRate, ReqRate, PublicRate, UserRate, Pending, Disk atomic.Int64
@@ -77,8 +122,8 @@ func (c *Counters) Map() map[string]int64 {
 }
 
 // Source is the limit key of a remote address: the IPv4 address, the IPv6 /64 (one phone or home network, as the
-// restore limit D105), a loopback address unchanged, a relayed restore stream's "tunnel:<node id>" unchanged (all
-// restores relayed by one node share it, D105), "" if unparsable. No forwarding header is ever trusted.
+// restore limit D105), a loopback address unchanged, a relayed restore stream's "tunnel:<node id>/<phone source>"
+// (or "tunnel:<node id>" from an older relay, D105) unchanged, "" if unparsable. No forwarding header is ever trusted.
 func Source(remoteAddr string) string {
 	if strings.HasPrefix(remoteAddr, "tunnel:") {
 		return remoteAddr
@@ -98,6 +143,51 @@ func Source(remoteAddr string) string {
 	}
 	m := net.CIDRMask(64, 128)
 	return (&net.IPNet{IP: ip.Mask(m), Mask: m}).String()
+}
+
+// maxPhoneSource bounds a relayed phone source: the longest IPv6 /64 Source yields is 4·5−1+5 = 24 bytes.
+const maxPhoneSource = 48
+
+// PhoneSource reports whether s is exactly what Source yields for a non-loopback IPv4 address or an IPv6 /64: the
+// only phone sources a node accepts from a relay in PeerTunnelOpen.source (D166). Anything else — another relay's
+// "tunnel:" key, other prefix lengths, unmasked or non-canonical text, loopback, over-long input — is refused.
+func PhoneSource(s string) bool {
+	if s == "" || len(s) > maxPhoneSource || strings.HasPrefix(s, "tunnel:") {
+		return false
+	}
+	if i := strings.IndexByte(s, '/'); i >= 0 {
+		ip, n, err := net.ParseCIDR(s)
+		if err != nil || ip.To4() != nil || ip.IsLoopback() {
+			return false
+		}
+		ones, bits := n.Mask.Size()
+		return ones == 64 && bits == 128 && Source("["+s[:i]+"]:0") == s
+	}
+	ip := net.ParseIP(s)
+	return ip != nil && !ip.IsLoopback() && ip.To4() != nil && ip.To4().String() == s && Source(s) == s
+}
+
+// TunnelPrefix is how a relayed connection's key starts; TunnelKey builds it: "tunnel:<hex node id>/<phone source>"
+// when phone passes PhoneSource, else "tunnel:<hex node id>" (an older relay, or a source we refuse, D166).
+const TunnelPrefix = "tunnel:"
+
+func TunnelKey(nodeHex, phone string) string {
+	if PhoneSource(phone) {
+		return TunnelPrefix + nodeHex + "/" + phone
+	}
+	return TunnelPrefix + nodeHex
+}
+
+// Overall is the relay-wide key of a relayed connection's key ("tunnel:<node>/<phone>" or "tunnel:<node>" →
+// "tunnel:<node>"), checked at 4× the per-source numbers on top of the per-phone key (D166); "" for any other key.
+func Overall(src string) string {
+	if !strings.HasPrefix(src, TunnelPrefix) {
+		return ""
+	}
+	if i := strings.IndexByte(src, '/'); i >= 0 {
+		return src[:i]
+	}
+	return src
 }
 
 // ClientIP is the request's limit key (Source of its remote address).

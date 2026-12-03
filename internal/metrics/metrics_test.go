@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"bytes"
+	"encoding/json"
 	"math"
 	"os"
 	"path/filepath"
@@ -136,5 +137,28 @@ func TestFileRoundTrip(t *testing.T) {
 	}
 	if _, err := ReadFile(filepath.Join(t.TempDir(), "none.json")); err == nil {
 		t.Fatal("missing file accepted")
+	}
+}
+
+// D167: blob items waiting on a proof of storage show as handoff=waiting:N before apps=, only when N > 0.
+func TestHandoffWaitingLine(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	s := snap(now)
+	if strings.Contains(s.Line(), "handoff=") {
+		t.Fatalf("handoff shown with nothing waiting: %s", s.Line())
+	}
+	s.HandoffWaiting = 2
+	s.Apps = []AppCount{{Client: "phone", Version: 24, Count: 1}}
+	if !strings.HasSuffix(s.Line(), " tiles=70/50 handoff=waiting:2 apps=phone:24×1") {
+		t.Fatalf("line: %s", s.Line())
+	}
+	var b bytes.Buffer
+	s.Prometheus(&b)
+	if !strings.Contains(b.String(), "otter_handoff_waiting 2") || !strings.Contains(b.String(), "# TYPE otter_handoff_waiting gauge") {
+		t.Fatalf("no otter_handoff_waiting:\n%s", b.String())
+	}
+	js, _ := json.Marshal(s)
+	if !strings.Contains(string(js), `"handoff_waiting":2`) {
+		t.Fatalf("status.json: %s", js)
 	}
 }

@@ -2,9 +2,13 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"io"
+	"os"
 
+	"google.golang.org/protobuf/proto"
 	pb "ottermsg/server/internal/proto/otterv1"
 )
 
@@ -94,4 +98,87 @@ func (s *Store) BlobPersistent(ctx context.Context, key []byte) (bool, error) {
 		return false, nil
 	}
 	return p, err
+}
+
+// BlobDigest answers PeerProveQuery (D167): SHA-256(nonce ‖ prover ‖ ciphertext) of a backup blob held here
+// completely, prover being the raw 16-byte node id of the node that proves (so an answer relayed from another holder
+// never matches), the chunks streamed in order through open (one chunk file open at a time, never the whole blob in memory). nil when the
+// blob is not a persistent blob held completely here, or a chunk file is missing.
+func (s *Store) BlobDigest(ctx context.Context, key, nonce, prover []byte, open func(idx uint32) (io.ReadCloser, error)) ([]byte, error) {
+	var chunks, have int64
+	err := s.r.QueryRowContext(ctx, `SELECT b.chunks, (SELECT COUNT(*) FROM blob_chunks c WHERE c.blob_key=b.blob_key)
+		FROM blobs b WHERE b.blob_key=? AND b.persistent=1`, key).Scan(&chunks, &have)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if chunks <= 0 || have != chunks {
+		return nil, nil
+	}
+	h := sha256.New()
+	h.Write(nonce)
+	h.Write(prover)
+	for i := int64(0); i < chunks; i++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		f, err := open(uint32(i))
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		_, err = io.Copy(h, f)
+		f.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return h.Sum(nil), nil
+}
+
+// NewerBackupMeta answers PeerProveQuery for a blob not held here (D167): the blob owner's current BACKUP_META when
+// it names another blob, nil otherwise. The asking node verifies it (signature, author, version); this side only
+// finds it. The owner is the key's first 16 bytes (blob key = owner ‖ id, D45).
+func (s *Store) NewerBackupMeta(ctx context.Context, key []byte) (*pb.Record, error) {
+	if len(key) != 32 {
+		return nil, nil
+	}
+	var raw []byte
+	err := s.r.QueryRowContext(ctx, `SELECT r.raw FROM backups k JOIN records r ON r.record_key=k.record_key
+		WHERE k.user_id=? AND k.blob_key<>?`, key[:16], key).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rec := &pb.Record{}
+	if err := proto.Unmarshal(raw, rec); err != nil {
+		return nil, err
+	}
+	return rec, nil
+}
+
+// BackupRef: the current backup of a user that names a given blob.
+type BackupRef struct {
+	UserID             []byte
+	Version, CreatedMs int64
+}
+
+// BackupOfBlob returns the current backup naming this blob here, or nil (D167: what a supersession must beat).
+func (s *Store) BackupOfBlob(ctx context.Context, key []byte) (*BackupRef, error) {
+	b := &BackupRef{}
+	err := s.r.QueryRowContext(ctx, `SELECT user_id, version, created_ms FROM backups WHERE blob_key=?`, key).
+		Scan(&b.UserID, &b.Version, &b.CreatedMs)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
 }

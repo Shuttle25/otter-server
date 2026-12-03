@@ -71,13 +71,53 @@ func TestBackupAuthFakeSaltStable(t *testing.T) {
 	if !bytes.Equal(a1.Salt, a2.Salt) || bytes.Equal(a1.Salt, b.Salt) || len(a1.Salt) != 16 {
 		t.Fatalf("fake salts: %x %x %x", a1.Salt, a2.Salt, b.Salt)
 	}
-	if a1.KdfMKib != 65536 || a1.KdfT != 3 || a1.KdfP != 1 {
+	if a1.KdfMKib != 131072 || a1.KdfT != 4 || a1.KdfP != 1 {
 		t.Fatalf("params: %+v", a1)
 	}
 	// a registered user without a backup looks the same as an unknown name
 	f.mustRegister(f.invite(nil, time.Hour), "anna")
 	if a, _ := f.svc.BackupAuth(ctx, "anna"); !bytes.Equal(a.Salt, f.svc.fakeSalt("anna")) {
 		t.Fatal("user without backup: not the fake salt")
+	}
+}
+
+// D168: unknown names answer Argon2 profile 2 (m 131072 KiB, t 4, p 1), so they look like a current backup; the
+// fake salt rule is unchanged.
+func TestUnknownNameAnswersP2(t *testing.T) {
+	f := newFx(t)
+	a, err := f.svc.BackupAuth(context.Background(), "nobody")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.KdfMKib != 131072 || a.KdfT != 4 || a.KdfP != 1 || !bytes.Equal(a.Salt, f.svc.fakeSalt("nobody")) {
+		t.Fatalf("unknown name: %+v", a)
+	}
+}
+
+// D168: a BACKUP_META with profile 2 numbers is accepted and backup.auth answers them; profile 1 stays accepted.
+func TestBackupMetaP2Accepted(t *testing.T) {
+	f := newFx(t)
+	withBlobs(t, f)
+	ctx := context.Background()
+	anna := f.mustRegister(f.invite(nil, time.Hour), "anna")
+	key, err := f.persistentBlob(anna)
+	if err != nil {
+		t.Fatal(err)
+	}
+	salt, secret := bytes.Repeat([]byte{5}, 16), make([]byte, 32)
+	v := sha256.Sum256(secret)
+	rec := sign(t, pb.RecordType_BACKUP_META, anna.id, &pb.BackupMeta{Version: 1, Salt: salt, KdfMKib: 131072, KdfT: 4, KdfP: 1,
+		AuthVerifier: v[:], BlobKey: key, Size: 1000}, anna.priv)
+	if err := f.svc.PublishBackup(ctx, anna.id, rec); err != nil {
+		t.Fatalf("P2 meta: %v", err)
+	}
+	a, err := f.svc.BackupAuth(ctx, "anna")
+	if err != nil || a.KdfMKib != 131072 || a.KdfT != 4 || a.KdfP != 1 || !bytes.Equal(a.Salt, salt) {
+		t.Fatalf("auth after P2 meta: %+v %v", a, err)
+	}
+	// P1 still accepted (a newer version over the P2 one)
+	if err := f.svc.PublishBackup(ctx, anna.id, backupMetaRec(t, anna, 2, salt, secret, key)); err != nil {
+		t.Fatalf("P1 meta: %v", err)
 	}
 }
 

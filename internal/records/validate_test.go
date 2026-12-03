@@ -470,6 +470,10 @@ func TestCheckBackupMeta(t *testing.T) {
 	if err := checkBackupMeta(backupMetaBody(t, a, nil)); err != nil {
 		t.Fatalf("valid meta rejected: %v", err)
 	}
+	p2 := func(m *pb.BackupMeta, _ *pb.RecordBody) { m.KdfMKib, m.KdfT, m.KdfP = 131072, 4, 1 } // D168
+	if err := checkBackupMeta(backupMetaBody(t, a, p2)); err != nil {
+		t.Fatalf("P2 meta rejected: %v", err)
+	}
 	bad := map[string]func(*pb.BackupMeta, *pb.RecordBody){
 		"version 0":    func(m *pb.BackupMeta, _ *pb.RecordBody) { m.Version = 0 },
 		"short salt":   func(m *pb.BackupMeta, _ *pb.RecordBody) { m.Salt = make([]byte, 8) },
